@@ -635,7 +635,7 @@ function snapshotPanel(){
   h+='<div style="margin-top:12px"><button class="btn" type="button" data-snapcreate="1"'+(n&&db?'':' disabled')+'>Create event ('+n+' selected)</button></div></div>';
   return h;
 }
-var PT_GROUPS=[['Control points',['ControlPoint']],['Player kills',['DeathPoint']],['Relic captures',['RelicPoint']],['Boss',['RoshanPoint']],['Mob kills',['EasyMob','MedMob','HardMob']],['Camp clears',['EasyClear','MedClear','HardClear']]];
+var PT_GROUPS=[['Control points',['ControlPoint']],['Player kills',['DeathPoint']],['Relic captures',['RelicPoint']],['Boss',['RoshanPoint']],['Commander kills',['CommanderPoint']],['Lane mobs',['LaneMelee','LaneRanged','LaneHealer','LaneTank']],['Map buffs',['MapBuff']],['Mob kills',['EasyMob','MedMob','HardMob']],['Camp clears',['EasyClear','MedClear','HardClear']]];
 function evTopCards(prow){
   var defs=[['Most points','score',function(r){return num(r.score)}],['Most kills','k',function(r){return r.k}],['Most damage','dmg',function(r){return num(r.dmg)}],['Most mob kills','mob',function(r){return r.mob}],['Most control point captures','cp',function(r){return r.cp}],['Most relic captures','rc',function(r){return r.rc}],['Best K/D','kdr',function(r){return num(r.kdr,2)}]];
   var cards=defs.map(function(d){var best=prow.slice().sort(function(a,b){return (b[d[1]]||0)-(a[d[1]]||0)})[0];if(!best||!(best[d[1]]>0))return '';
@@ -1166,7 +1166,7 @@ function viewAdmin(part){
       /* every event with x,y: the kill and death pair, NPC (mob and boss) kills, control points and relics. NPCs have no track of their own, so a mob kill is checked against the killer and the camps. The ledger has no z. */
       var okN=function(v){return typeof v==='number'&&isFinite(v)},pairK={},pairD={};
       (d.log||[]).forEach(function(e){var ev=e.k;if(ev!=='kill'&&ev!=='death'&&ev!=='mob'&&ev!=='boss'&&ev!=='cp'&&ev!=='relic')return;
-        var lab=(ev==='mob'?e.a+' killed a mob'+(e.tier?' ('+e.tier+' camp)':''):ev==='boss'?e.a+' killed the boss':ev==='cp'?(e.ty||'change')+' of '+(e.cp||'a control point'):ev==='relic'?e.a+' relic '+(e.ty||''):ev==='kill'?e.a+' killed '+e.b:e.b+' died')+' at '+dur(e.t);
+        var lab=(ev==='mob'?e.a+' killed a mob'+(e.tier?' ('+(e.tier==='Controlpoint'?'Commander':/^Lane/.test(e.tier)?'lane':e.tier+' camp')+')':''):ev==='boss'?e.a+' killed the boss':ev==='cp'?(e.ty||'change')+' of '+(e.cp||'a control point'):ev==='relic'?e.a+' relic '+(e.ty||''):ev==='kill'?e.a+' killed '+e.b:e.b+' died')+' at '+dur(e.t);
         if(!okN(e.x)||!okN(e.y)){posNoXY.push({m:m.id,mn:mtitle(d),t:lab+': no usable x, y ('+e.x+', '+e.y+')'});return}
         if(e.x===0&&e.y===0&&ev!=='boss'&&ev!=='cp')posNoXY.push({m:m.id,mn:mtitle(d),t:lab+': position is exactly (0, 0), probably a default'});
         if(ev==='kill')pairK[e.t+'|'+e.b]=e;if(ev==='death')pairD[e.t+'|'+e.b]=e;
@@ -1494,7 +1494,7 @@ document.addEventListener('click',function(e){
   if(t.closest('[data-schbuild]')){schBuild();return}
   if(t.closest('[data-schreset]')){if(!confirm('Clear the ledger format baseline? New, removed and changed fields cannot be marked until it is built again.'))return;api('DELETE','/api/doc?c=schema&id=baseline').then(function(){SCH.base=null;SCH.msg='Baseline cleared.';jv.diff=null;render()},function(){SCH.msg='Could not clear it.';render()})}
 });
-var JV_STATS=['ccApplied','consumablesUsed','cpUncaptures','relicCarrySec','relicDrops','pvpDamage','pveDamage','damageTaken','pvpHeal','nonPvpHeal','healReceived','overheal','shieldAbsorbed','ccReceived','ccAppliedSec','ccReceivedSec'];
+var JV_STATS=['ccApplied','consumablesUsed','cpUncaptures','relicCarrySec','relicDrops','pvpDamage','pveDamage','damageTaken','pvpHeal','nonPvpHeal','healReceived','overheal','shieldAbsorbed','ccReceived','ccAppliedSec','ccReceivedSec','orbsSecured','orbsDenied','orbPointsSecured','orbPointsDenied','orbDenierBonusPoints'];
 function jvProbe(data){
   if(!data||typeof data!=='object'||!Array.isArray(data.players)||data.teamPoints==null||typeof structuredClone!=='function')return null;
   var acc={},kids={'':1};
@@ -2426,10 +2426,13 @@ function gxObj(d){
       gxPlayers(d).map(function(o){var s=o.p.stats||{};return {name:o.p.name,pk:s.relicPickups||o.p.relicPickups||0,rp:s.relicRepickups||0,cap:s.relicCaptures||o.p.relicCaps||0,dr:s.relicDrops||0,ck:s.carrierKills||o.p.carrierKills||0,cs:s.relicCarrySec||0}}))+'</div>';
     if(rl.length)h+='<div class="panel scroll"><h2>Relic events</h2><table><thead><tr>'+(d.multi?'<th scope="col">Match</th>':'')+'<th scope="col">Time</th><th scope="col">Event</th><th scope="col">Player</th><th scope="col">Team</th></tr></thead><tbody>'+rl.map(function(e){return '<tr>'+(d.multi?'<td>'+esc(e.mt||'')+'</td>':'')+'<td>'+dur(e.t)+'</td><td>'+esc(e.ty||'')+'</td><td>'+esc(e.a||'')+'</td><td>'+esc(teamName(e.team))+'</td></tr>'}).join('')+'</tbody></table></div>';
   }else if(gx.ob==='mob'){
-    var mk=lg.filter(function(e){return e.k==='mob'}),tiers=['Easy','Medium','Hard'],pm={};
+    var mk=lg.filter(function(e){return e.k==='mob'}),tiers=['Easy','Medium','Hard'],tl2={Lanemelee:'Lane melee',Laneranged:'Lane ranged',Lanehealer:'Lane healer',Lanetank:'Lane tank',Controlpoint:'Commander'},pm={};
+    mk.forEach(function(e){if(e.tier&&tiers.indexOf(e.tier)<0)tiers.push(e.tier)});
     mk.forEach(function(e){var o=pm[e.a]||(pm[e.a]={name:e.a,Easy:0,Medium:0,Hard:0,tot:0});o[e.tier]=(o[e.tier]||0)+1;o.tot++});
     if(!mk.length)return h+'<div class="panel">'+gxNeed('No mob kills in this match.')+'</div>';
-    h+='<div class="panel">'+table('gxmb',[{k:'name',l:'Player',f:function(r){return esc(r.name)}}].concat(tiers.map(function(t){return {k:t,l:t,f:function(r){return num(r[t]||0)}}})).concat([{k:'tot',l:'Total',f:function(r){return num(r.tot)}}]),Object.keys(pm).map(function(k){return pm[k]}))+'</div>';
+    h+='<div class="panel">'+table('gxmb',[{k:'name',l:'Player',f:function(r){return esc(r.name)}}].concat(tiers.map(function(t){return {k:t,l:tl2[t]||t,f:function(r){return num(r[t]||0)}}})).concat([{k:'tot',l:'Total',f:function(r){return num(r.tot)}}]),Object.keys(pm).map(function(k){return pm[k]}))+'</div>';
+    var orbs=gxPlayers(d).map(function(o){var s=o.p.stats||{};return {name:o.p.name,sec:s.orbsSecured||0,pts:s.orbPointsSecured||0,den:s.orbsDenied||0,dpts:s.orbPointsDenied||0,bon:s.orbDenierBonusPoints||0}}).filter(function(r){return r.sec||r.den});
+    if(orbs.length)h+='<div class="panel"><h2>Point orbs</h2>'+table('gxorb',[{k:'name',l:'Player',f:function(r){return esc(r.name)}},{k:'sec',l:'Orbs secured',f:function(r){return num(r.sec)}},{k:'pts',l:'Points secured',f:function(r){return num(r.pts)}},{k:'den',l:'Orbs denied',f:function(r){return num(r.den)}},{k:'dpts',l:'Points denied',f:function(r){return num(r.dpts)}},{k:'bon',l:'Denier bonus',f:function(r){return num(r.bon)}}],orbs)+'</div>';
     var bn=Math.floor((d.duration||0)/60)+1,a=[0,0];for(var i=0;i<bn;i++){}
     var S2=[0,1].map(function(t){var v=[];for(var i=0;i<bn;i++)v.push(0);mk.forEach(function(e){if(e.team===t){var b=Math.floor(e.t/60);if(b<bn)v[b]++}});return {name:teamName(t),col:TEAMS[t].col,pts:gxBinPts(v,60,true)}});
     h+='<div class="panel"><h2>Mob kills over time</h2>'+gxXY(S2,Math.max(d.duration||0,1))+'</div>';
