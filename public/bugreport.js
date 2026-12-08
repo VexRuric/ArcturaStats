@@ -486,6 +486,19 @@
     /* no crash context: the dump alone still gives the exception, the faulting frame and the loaded modules, but not the full call stack */
     if (!x && d && d.exc) { o.exc = { name: 'EXCEPTION_' + d.exc.name, access: d.exc.access || '', addr: d.exc.target || '' }; o.stack = d.fault ? [{ mod: d.fault.mod.replace(/\.(dll|exe)$/i, ''), base: d.fault.base, off: d.fault.off, owner: d.fault.owner }] : []; o.info = { pid: d.pid || 0, os: d.os || '' }; o.hash = 'dmp' + hash8(String(d.fault ? d.fault.mod + d.fault.off : '') + d.exc.code).toUpperCase(); o.dumpOnly = true; o.error = 'Unhandled Exception: EXCEPTION_' + d.exc.name + (d.exc.access ? ' ' + d.exc.access + ' address ' + d.exc.target : ''); }
     if (x) { o.info = { game: x.game, exe: x.exe, config: x.config, engine: x.engine, build: x.build, cmd: x.cmd, mode: x.mode, os: x.os, cpu: x.cpu, gpu: x.gpu, cores: x.cores, ramGB: x.ramGB, rhi: x.rhi, secs: x.secsSinceStart, pid: x.pid, baseDir: x.baseDir, oom: x.oom }; o.stack = x.stack.slice(0, 20); o.threads = x.threads.filter(function (t) { return t.crashed; }).map(function (t) { return { id: t.id, name: t.name, frames: t.frames }; }); o.threadCount = x.threads.length; }
+    var parts = String(o.error || '').split(/\r?\n\s*Stack:\s*\r?\n/);
+    o.error = scrub(parts[0].trim());
+    if (parts[1] && o.stack) {
+      var named = parts[1].split(/\r?\n/).map(function (l) { return /^0x([0-9a-fA-F]+)\s+\S+!(.+?)\s+\[(.*?)\]/.exec(l.trim()); }).filter(Boolean);
+      o.stack.forEach(function (f, i) {
+        var m = named[i]; if (!m || f.sym || /^UnknownFunction/.test(m[2]) || !f.off) return;
+        /* modules load on 64 KB boundaries, so the last four hex digits of the address and the offset must agree */
+        if (parseInt(m[1].slice(-4), 16) !== parseInt(String(f.off).slice(-4), 16)) return;
+        var at = m[3] ? m[3].split(/[\\/]/).pop() : '';
+        f.sym = m[2] + (at ? ' [' + at + ']' : '');
+      });
+    }
+    o.error = o.error.replace(/\[File:[^\]]*?([^\\/\]]+)\]\s*\[Line:\s*(\d+)\]/, '[$1:$2]');
     if (c.sym) o.sym = c.sym;
     if (c.log) { var L = c.log; o.log = { lines: L.lines, start: L.start, end: L.end, durSec: L.durSec, errors: L.counts.error, warnings: L.counts.warning, browse: L.browse, lastMap: L.phases.length ? L.phases[L.phases.length - 1].map : '', phases: L.phases.length, initSec: L.header.initSec || null, header: L.header, issues: L.issues.slice(0, 12) }; }
     return o;
@@ -510,7 +523,7 @@
     /* 4. the top stack frame resolves in the dump's module list at the same address */
     if (x && d && d.exc && d.fault && st.length && !o.dumpOnly) {
       var f0 = st[0], same = f0.mod.toLowerCase().replace(/\.(dll|exe)$/, '') === d.fault.mod.toLowerCase().replace(/\.(dll|exe)$/, '') && parseInt(f0.off, 16) === parseInt(d.fault.off, 16);
-      ck(checks, 'stack:' + o.guid, G, same ? 'pass' : 'warn', 'Call stack top frame lands where the dump says it crashed', same ? f0.mod + ' + 0x' + f0.off + ' in both, with the module loaded at the same address.' : 'Context top frame is ' + f0.mod + ' + 0x' + f0.off + ' but the dump faulted in ' + d.fault.mod + ' + 0x' + d.fault.off + '.');
+      ck(checks, 'stack:' + o.guid, G, same ? 'pass' : o.type === 'Ensure' ? 'info' : 'warn', 'Call stack top frame lands where the dump says it crashed', same ? f0.mod + ' + 0x' + f0.off + ' in both, with the module loaded at the same address.' : 'Context top frame is ' + f0.mod + ' + 0x' + f0.off + ' but the dump faulted in ' + d.fault.mod + ' + 0x' + d.fault.off + '.');
     }
     /* symbols: does the PDB belong to the crashed build? */
     if (o.sym) ck(checks, 'pdb:' + o.guid, G, o.sym.status === 'ok' ? 'pass' : o.sym.status === 'unverified' ? 'warn' : 'fail', o.sym.status === 'ok' ? 'Symbols match the crashed build' : o.sym.status === 'unverified' ? 'Symbols cannot be checked against the crashed build' : 'Symbols are from a different build', o.sym.msg);
@@ -521,8 +534,8 @@
     /* 7. process life: dump process times vs log */
     if (d && d.uptime != null && o.log && o.log.durSec != null) { var gap = Math.abs(d.uptime - o.log.durSec); ck(checks, 'uptime:' + o.guid, G, gap <= 15 ? 'pass' : gap <= 60 ? 'warn' : 'fail', 'Process lifetime agrees with the log', 'The dump says the process ran ' + fmtDur(d.uptime) + ' before it crashed; the log covers ' + fmtDur(o.log.durSec) + '.'); }
     /* 8. when in the run */
-    if (o.log) { var inMatch = o.log.phases && o.log.lastMap && !/lobby|menu/i.test(o.log.lastMap); var early = o.log.durSec < 60 || (info.secs === 0 && o.log.phases <= 1);
-      ck(checks, 'phase:' + o.guid, G, 'info', early ? 'Crashed during startup' : inMatch ? 'Crashed in a match map' : 'Crashed after startup', early ? 'The log ends ' + fmtDur(o.log.durSec) + ' in' + (o.log.lastMap ? ', while loading ' + o.log.lastMap : '') + '. It never reached a match, so no match data is affected.' : 'Last map before the crash: ' + (o.log.lastMap || 'unknown') + '.'); }
+    if (o.log) { var inMatch = o.log.phases && o.log.lastMap && !/lobby|menu/i.test(o.log.lastMap); var early = !inMatch && (o.log.durSec < 60 || (info.secs === 0 && o.log.phases <= 1)), verb = o.type === 'Ensure' ? 'Ensure fired' : 'Crashed';
+      ck(checks, 'phase:' + o.guid, G, 'info', early ? verb + ' during startup' : inMatch ? verb + ' in a match map' : verb + ' after startup', early ? 'The log ends ' + fmtDur(o.log.durSec) + ' in' + (o.log.lastMap ? ', while loading ' + o.log.lastMap : '') + '. It never reached a match, so no match data is affected.' : 'Last map before it: ' + (o.log.lastMap || 'unknown') + '.'); }
     /* 9. things that look wrong in the launch */
     if (o.log && o.log.browse && o.log.browse.some(function (b) { return /\.(dll|exe)\b|\\/i.test(b); })) { var bad = o.log.browse.filter(function (b) { return /\.(dll|exe)\b|\\/i.test(b); })[0]; ck(checks, 'browse:' + o.guid, G, 'fail', 'Launch argument was read as a map address', 'The game tried to open "' + bad + '" as its first map. A launch option (' + (cmd.trim() || 'see command line') + ') was passed in a form the game does not understand and ended up in the map path.'); }
     if (/--ue4ss|ue4ss/i.test(cmd) || modInStack) ck(checks, 'mod:' + o.guid, G, 'warn', 'A mod loader (UE4SS) is in the process', 'UE4SS.dll is loaded' + (modInStack ? ' and appears in the crash stack' : '') + (/ue4ss/i.test(cmd) ? ', and the launch command passes --ue4ss-path' : '') + '. A crash that goes through an injected mod loader is not evidence of a game bug until it also happens without it.');
@@ -532,13 +545,14 @@
 
   /* what a crash means, in plain words, for the finding card */
   function crashFinding(o, n, dx) {
-    var d = o.dump, x = o.exc, why = [], fix = [], err = o.error || 'Crash';
+    var d = o.dump, x = o.exc, why = [], fix = [], err = o.error || 'Crash', ens = o.type === 'Ensure';
+    if (ens) why.push('An ensure is a code check that failed. The game wrote a report and kept running, but whatever the check protects is now in a state the code did not expect.');
     if (x && /ACCESS_VIOLATION/.test(x.name) && /^0xf+$/i.test(x.addr)) why.push('The code read address ' + x.addr + ', which is -1. A pointer was set to the "invalid" marker value and then used.');
     else if (x && /ACCESS_VIOLATION/.test(x.name)) why.push('The code touched memory it does not own (' + (x.access || 'access') + ' ' + x.addr + ').');
     if (dx.modInStack) why.push('The stack passes through the UE4SS mod loader, which hooks game functions. Test the same steps with it off (no --ue4ss-path) before treating this as a game bug.');
-    if (d && d.fault) why.push('Fault is inside ' + d.fault.mod + ' (+0x' + d.fault.off + ')' + (d.fault.owner === 'system' ? ', a Windows runtime library, so the bad pointer came from the code that called it, further down the stack.' : '.'));
+    if (d && d.fault && !ens) why.push('Fault is inside ' + d.fault.mod + ' (+0x' + d.fault.off + ')' + (d.fault.owner === 'system' ? ', a Windows runtime library, so the bad pointer came from the code that called it, further down the stack.' : '.'));
     var top = dx.top; if (top) fix.push('First non-system frame: ' + top.mod + ' + 0x' + top.off + (top.sym ? ' = ' + top.sym : '') + (top.owner === 'game' ? (top.sym ? ' (game code)' : ' (game code: add the AeonVersus.pdb of this exact build to see the function name)') : top.owner === 'mod' ? ' (mod code)' : '') + '.');
-    return { key: 'cr:' + (o.hash || o.guid || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 16), id: 'crash', sev: 'critical', area: 'crash', title: 'Crash: ' + clip(err.replace(/^Unhandled Exception: /, ''), 90), n: n, why: why.join(' '), fix: fix.join(' ') || 'Resolve the stack with the build symbols.', det: [], samples: [clip(err, 200)], ph: {}, first: 0, last: 0, crashHash: o.hash };
+    return { key: 'cr:' + (o.hash || o.guid || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 16), id: 'crash', sev: ens ? 'high' : 'critical', area: 'crash', title: (ens ? 'Ensure: ' : 'Crash: ') + clip(err.replace(/^Unhandled Exception: /, ''), 90), n: n, why: why.join(' '), fix: fix.join(' ') || 'Resolve the stack with the build symbols.', det: [], samples: [clip(err, 200)], ph: {}, first: 0, last: 0, crashHash: o.hash };
   }
 
   /* ---------- the match side: the game log against stored ledgers ---------- */
@@ -672,7 +686,7 @@
     var head = [];
     crashFind.forEach(function (cf) {
       var c0 = byHash[cf.crashHash || (cf.occ[0] && cf.occ[0].guid)] || [], f0 = c0[0] || {}, st0 = (f0.stack || []).filter(function (f) { return f.owner !== 'system'; })[0], dm = f0.dump && f0.dump.fault, mod = (f0.stack || []).some(function (f) { return f.owner === 'mod'; });
-      head.push(cf.n + ' crash' + (cf.n === 1 ? '' : 'es') + ' with the same stack: ' + String(f0.error || 'crash').replace(/^Unhandled Exception: /, '') + (dm ? ' in ' + dm.mod : '') + (st0 && st0.owner === 'mod' ? ', called from ' + st0.mod : '') + '.' + (mod ? ' A mod loader is in the stack, so confirm without it before calling it a game bug.' : ''));
+      head.push(cf.n + (f0.type === 'Ensure' ? ' ensure' + (cf.n === 1 ? '' : 's') + ' (the game kept running)' : ' crash' + (cf.n === 1 ? '' : 'es')) + ' with the same stack: ' + String(f0.error || 'crash').replace(/^Unhandled Exception: /, '') + (dm && f0.type !== 'Ensure' ? ' in ' + dm.mod : '') + (st0 && st0.owner === 'mod' ? ', called from ' + st0.mod : '') + '.' + (mod ? ' A mod loader is in the stack, so confirm without it before calling it a game bug.' : ''));
     });
     if (G0) {
       var nm = G0.phases.filter(function (p) { return p.kind === 'match'; }).length, lk = links.filter(function (l) { return l.match; }).length;
