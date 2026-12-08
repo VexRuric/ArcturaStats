@@ -2854,10 +2854,12 @@ function mapMax(){var mx=0;mapSel().forEach(function(m){if((m.doc.duration||0)>m
 var mapCtx='',mapFull=false,mapScope=null;
 function mapBody(mid){
   var all=mapMatches(),full=!!mid,ctx=(mid||'all')+'|'+(mapScope?mapScope.join(','):'');
-  if(ctx!==mapCtx){mapCtx=ctx;mapS.t0=0;mapS.t1=99999;mapS.ph=0;mapS.focus=null;mapS.team='all';mapS.player='';mapS.mode='pos';mapS.dot=mapPreset('pos');mapS.showCp=true;mapS.showPl=true;mapS.upto=false;mapS.zm=null;if(mapS.timer){clearInterval(mapS.timer);mapS.timer=0}}
+  if(ctx!==mapCtx){mapCtx=ctx;mapS.phNew=true;mapS.t0=0;mapS.t1=99999;mapS.ph=0;mapS.focus=null;mapS.team='all';mapS.player='';mapS.mode='pos';mapS.dot=mapPreset('pos');mapS.showCp=true;mapS.showPl=true;mapS.upto=false;mapS.zm=null;if(mapS.timer){clearInterval(mapS.timer);mapS.timer=0}}
   mapFull=full;mapS.match=full?mid:'all';
   if(full&&!all.some(function(m){return m.id===mid}))return '<p class="note">This match has no position data. It was stored from a CSV combat log, or from a Match Ledger uploaded before positions were kept. Re-upload the ledger to get its heat map.</p>';
   if(!all.length)return empty('No ledger matches with positions yet','Upload Match Ledger .json files on the Upload tab. Matches stored from older CSV combat logs, or from ledgers uploaded before the map existed, have no position data. Re-upload them.');
+  /* a single match opens with the playhead on its first position sample, so the players are on the map straight away (samples start a few seconds in) */
+  if(full&&mapS.phNew){var first=null;mapSel().forEach(function(m){(m.doc.players||[]).forEach(function(p){var s=p.pos&&p.pos[0];if(s&&(first==null||s[0]<first))first=s[0]})});mapS.ph=first||0;mapS.phNew=false}
   var mx=mapMax();if(mapS.t1>mx)mapS.t1=mx;if(mapS.t0>mapS.t1)mapS.t0=0;if(mapS.ph>mx)mapS.ph=mx;
   var names={};mapSel().forEach(function(m){(m.doc.players||[]).forEach(function(p){if(!(hideBots&&isBot(p.name)))names[p.name]=1})});
   if(mapS.player&&!names[mapS.player])mapS.player='';
