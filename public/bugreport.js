@@ -94,11 +94,15 @@
     text = text.replace(/^﻿/, '');
     var lines = text.split(/\r?\n/), n = lines.length, i;
     var R = { kind: 'game', lines: n, chars: text.length, header: {}, counts: { error: 0, warning: 0, fatal: 0, display: 0, other: 0 }, phases: [], players: {}, nets: [], metrics: { pso: 0, spends: [] }, exit: { clean: false }, guid: '', browse: [], cats: {} };
-    var issues = {}, order = [], t0 = null, last = null, lastT = 0, cur = null, pend = null, ph = -1, seen = 0;
+    var recent = [], chan = {}, issues = {}, order = [], t0 = null, last = null, lastT = 0, cur = null, pend = null, ph = -1, seen = 0;
     function setPhase(kind, map, t, via) {
       if (cur && cur.map === map && cur.kind === kind) return;
       if (cur) cur.t1 = t;
       cur = { i: R.phases.length, kind: kind, map: map, t0: t, t1: null, via: via, errors: 0, warnings: 0 }; R.phases.push(cur); ph = cur.i;
+    }
+    function failState(at) {
+      return { abilities: recent.map(function (q) { return { a: q.a, who: q.who, ago: r1(at - q.t) }; }),
+        channels: Object.keys(chan).map(function (k) { return chan[k]; }).filter(function (c) { return at - c.t <= c.len + 0.5; }).map(function (c) { return { a: c.a, ago: r1(at - c.t), len: r1(c.len) }; }) };
     }
     function kindOf(map) { return /lobby|startmenu|menu/i.test(map) ? 'lobby' : /untitled|^temp/i.test(map) ? 'transit' : 'match'; }
     for (i = 0; i < n; i++) {
@@ -122,6 +126,16 @@
       var lvm = /^(Error|Warning|Fatal|Display|Verbose|VeryVerbose|Log): ?/.exec(rest), level = lvm ? lvm[1] : '', msg = lvm ? rest.slice(lvm[0].length) : rest;
       var sec = (t - t0) / 1000;
       R.cats[cat] = (R.cats[cat] || 0) + 1;
+      /* the player's abilities and channels, frozen at the first ensure, assert or fatal line: what was going on when it failed */
+      if (!R.atFail) {
+        if (cat === 'LogAeonGameplayAbility') {
+          var am;
+          if ((am = /^\[(GA_[A-Za-z0-9_]+?)_C_(\d+)\] Channel start len=([\d.]+)/.exec(msg))) chan[am[1] + am[2]] = { a: am[1], t: sec, len: +am[3] };
+          else if ((am = /^\[(GA_[A-Za-z0-9_]+?)_C_(\d+)\] Channel end/.exec(msg))) delete chan[am[1] + am[2]];
+          else if ((am = /^\[BP_Player_([A-Za-z]+?)(?:Class)?_C_\d+\] CommitAbility result=1 Ability=(GA_[A-Za-z0-9_]+?)_C_\d+/.exec(msg))) { recent.push({ t: sec, a: am[2], who: am[1] }); if (recent.length > 6) recent.shift(); }
+        }
+        if (/^(=== (Handled ensure|Critical error): ===|Ensure condition failed|Assertion failed|Fatal error|Unhandled Exception|appError called)/.test(msg)) R.atFail = failState(sec);
+      }
       last = null;
       /* header facts */
       if (cat === 'LogCsvProfiler') { var hm = /Metadata set : (\w+)="([^"]*)"/.exec(msg); if (hm && hm[1] !== 'loginid' && !R.header[hm[1]]) R.header[hm[1]] = scrub(hm[2]); }
@@ -171,6 +185,7 @@
       if (rule && rule.extra) pend = { issue: is, rule: rule };
       last = is; if (cat === 'LogScript') R.__lastScript = is;
     }
+    if (!R.atFail && t0 !== null) R.atFail = failState((lastT - t0) / 1000);
     R.end = lastT; R.durSec = t0 === null ? 0 : (lastT - t0) / 1000;
     if (cur) cur.t1 = R.durSec;
     /* the wall clock of the machine that wrote the log: header local time against the first UTC stamp */
@@ -500,7 +515,7 @@
     }
     o.error = o.error.replace(/\[File:[^\]]*?([^\\/\]]+)\]\s*\[Line:\s*(\d+)\]/, '[$1:$2]');
     if (c.sym) o.sym = c.sym;
-    if (c.log) { var L = c.log; o.log = { lines: L.lines, start: L.start, end: L.end, durSec: L.durSec, errors: L.counts.error, warnings: L.counts.warning, browse: L.browse, lastMap: L.phases.length ? L.phases[L.phases.length - 1].map : '', phases: L.phases.length, initSec: L.header.initSec || null, header: L.header, issues: L.issues.slice(0, 12) }; }
+    if (c.log) { var L = c.log; o.log = { lines: L.lines, start: L.start, end: L.end, durSec: L.durSec, errors: L.counts.error, warnings: L.counts.warning, browse: L.browse, lastMap: L.phases.length ? L.phases[L.phases.length - 1].map : '', phases: L.phases.length, initSec: L.header.initSec || null, atFail: L.atFail || null, header: L.header, issues: L.issues.slice(0, 12) }; }
     return o;
   }
 
@@ -540,7 +555,47 @@
     if (o.log && o.log.browse && o.log.browse.some(function (b) { return /\.(dll|exe)\b|\\/i.test(b); })) { var bad = o.log.browse.filter(function (b) { return /\.(dll|exe)\b|\\/i.test(b); })[0]; ck(checks, 'browse:' + o.guid, G, 'fail', 'Launch argument was read as a map address', 'The game tried to open "' + bad + '" as its first map. A launch option (' + (cmd.trim() || 'see command line') + ') was passed in a form the game does not understand and ended up in the map path.'); }
     if (/--ue4ss|ue4ss/i.test(cmd) || modInStack) ck(checks, 'mod:' + o.guid, G, 'warn', 'A mod loader (UE4SS) is in the process', 'UE4SS.dll is loaded' + (modInStack ? ' and appears in the crash stack' : '') + (/ue4ss/i.test(cmd) ? ', and the launch command passes --ue4ss-path' : '') + '. A crash that goes through an injected mod loader is not evidence of a game bug until it also happens without it.');
     if (info.oom) ck(checks, 'oom:' + o.guid, G, 'fail', 'Out of memory', 'The crash context flags an out-of-memory failure.');
-    return { top: top, modInStack: modInStack };
+    var dx = { top: top, modInStack: modInStack }; o.cause = explainCrash(o, dx);
+    return dx;
+  }
+
+  /* what caused it and how to fix it: facts from the bundle, then the matching known pattern. confidence says how much to trust it:
+     'known' = the pattern names the failure, 'likely' = pattern plus what the log shows, 'stack' = only where it failed is known */
+  function explainCrash(o, dx) {
+    var st = o.stack || [], err = String(o.error || ''), x = o.exc || {}, info = o.info || {}, log = o.log || {}, at = log.atFail || {};
+    var game = st.filter(function (f) { return f.owner === 'game' && f.sym; }), own = game.filter(function (f) { return /\[(Aeon|Modular)/.test(f.sym); });
+    var where = (own.length ? own : game).slice(0, 4).map(function (f) { return f.sym; });
+    var name = function (a) { return a.replace(/^GA_/, ''); }, doing = [];
+    (at.channels || []).forEach(function (c) { doing.push(name(c.a) + ' was still channeling (started ' + c.ago + ' s before, lasts ' + c.len + ' s).'); });
+    if (at.abilities && at.abilities.length) doing.push('Last abilities used: ' + at.abilities.slice().reverse().map(function (a) { return name(a.a) + ' (' + a.who + ', ' + a.ago + ' s before)'; }).join(', ') + '.');
+    if (log.lastMap) doing.push('Map: ' + log.lastMap + ', ' + fmtDur(log.durSec) + ' into the run.');
+    var spot = where[0] || (dx.top ? dx.top.mod + ' + 0x' + dx.top.off : 'the top frame');
+    var c = { confidence: 'stack', cause: '', fix: [], repro: '', doing: doing, where: where };
+    function set(conf, cause, fix, repro) { c.confidence = conf; c.cause = cause; c.fix = fix; c.repro = repro || ''; return c; }
+    if (dx.modInStack) return set('likely', 'The UE4SS mod loader is in the failing stack. It hooks game functions, so the fault may be the mod and not the game.',
+      ['Remove UE4SS and the --ue4ss-path launch option, then repeat the same steps.', 'If it no longer fails, it is the mod: nothing to change in the game.', 'If it still fails, send the new bundle: that one is a game bug.']);
+    if (/ExclusiveCount/.test(err)) {
+      var ch = (at.channels || [])[0];
+      return set(ch ? 'likely' : 'known', 'Two abilities that are each meant to run alone (exclusive) were active at the same time.' + (ch ? ' ' + name(ch.a) + ' was still channeling when another ability was activated from input.' : ''),
+        ['Before an exclusive ability activates, cancel the running exclusive one or refuse the new one (CanActivateAbility or the activation group check), in ' + spot + '.',
+          'Make sure a new input cancels channels (Water, Food, Bandage) before the next ability starts.',
+          'Check that an ability restarted from its own EndAbility is removed from the exclusive count before it is added again.'],
+        ch ? 'Start ' + name(ch.a) + ' and press another ability while it is still channeling.' : 'Press a second ability while the first is still running.');
+    }
+    if (info.oom || /out of memory|NO_MEMORY/i.test(err + x.name)) return set('known', 'The game ran out of memory.', ['Compare memory use on this map with the machine\'s RAM and video memory.', 'Look for actors or effects that keep spawning and are never destroyed (lane mob pools, VFX).']);
+    if (/STACK_OVERFLOW/.test(x.name + err)) return set('known', 'A function called itself until the stack ran out.', ['Find the repeating frames in the stack and break the loop, starting at ' + spot + '.']);
+    if (/DXGI_ERROR|D3D.*(removed|hung|reset)|GPU ?Crash|Device ?(Removed|Lost|Hung)/i.test(err)) return set('known', 'The graphics device stopped responding or was removed.', ['Update the graphics driver and repeat.', 'Run with -d3ddebug -gpucrashdebugging to find the draw call that hung.']);
+    if (/Array index out of bounds/i.test(err)) return set('known', 'Code read past the end of an array.', ['Check the index against the array length (IsValidIndex) in ' + spot + '.']);
+    if (/ACCESS_VIOLATION/.test(x.name + err)) {
+      var bad = /^0x0{0,12}[0-9a-f]{1,4}$/i.test(x.addr || '') ? 'a null pointer' : /^0xf+$/i.test(x.addr || '') ? 'a pointer holding the "invalid" value -1' : 'memory it does not own, often an object that was already destroyed';
+      return set(where.length ? 'likely' : 'stack', 'The code used ' + bad + '.', ['Open ' + spot + ' and check every pointer it uses is valid (IsValid) before use.', where.length ? 'Make sure object references held across frames are UPROPERTY or weak pointers.' : 'Load the AeonVersus.pdb of this exact build to get function names first.']);
+    }
+    if (o.type === 'Ensure' || o.type === 'Assertion') {
+      var cond = (/(?:Ensure condition failed|Assertion failed):\s*(.+?)\s*\[/.exec(err) || [])[1] || err;
+      return set('stack', 'The code check "' + clip(cond, 120) + '" was false. No known pattern for it yet, so why it was false is not established.', ['Open ' + spot + ' and find what can make "' + clip(cond, 80) + '" false.', 'Use "What the game was doing" below to reproduce it.']);
+    }
+    if (o.type === 'Stall') return set('stack', 'A thread stopped responding for too long.', ['Look at what ' + spot + ' waits on: a long loop, a blocking load or a lock.']);
+    return set('stack', 'No known pattern matches this failure. Only the place it failed is known.', ['Open ' + spot + '.', 'Add the matching PDB and the crash log if they are missing, then run the report again.']);
   }
 
   /* what a crash means, in plain words, for the finding card */
@@ -552,6 +607,8 @@
     if (dx.modInStack) why.push('The stack passes through the UE4SS mod loader, which hooks game functions. Test the same steps with it off (no --ue4ss-path) before treating this as a game bug.');
     if (d && d.fault && !ens) why.push('Fault is inside ' + d.fault.mod + ' (+0x' + d.fault.off + ')' + (d.fault.owner === 'system' ? ', a Windows runtime library, so the bad pointer came from the code that called it, further down the stack.' : '.'));
     var top = dx.top; if (top) fix.push('First non-system frame: ' + top.mod + ' + 0x' + top.off + (top.sym ? ' = ' + top.sym : '') + (top.owner === 'game' ? (top.sym ? ' (game code)' : ' (game code: add the AeonVersus.pdb of this exact build to see the function name)') : top.owner === 'mod' ? ' (mod code)' : '') + '.');
+    var cz = o.cause;
+    if (cz) { why.unshift((cz.confidence === 'stack' ? 'Cause not established. ' : cz.confidence === 'likely' ? 'Likely cause: ' : 'Cause: ') + cz.cause); fix = cz.fix.concat(cz.repro ? ['To reproduce: ' + cz.repro] : [], fix); }
     return { key: 'cr:' + (o.hash || o.guid || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 16), id: 'crash', sev: ens ? 'high' : 'critical', area: 'crash', title: (ens ? 'Ensure: ' : 'Crash: ') + clip(err.replace(/^Unhandled Exception: /, ''), 90), n: n, why: why.join(' '), fix: fix.join(' ') || 'Resolve the stack with the build symbols.', det: [], samples: [clip(err, 200)], ph: {}, first: 0, last: 0, crashHash: o.hash };
   }
 
