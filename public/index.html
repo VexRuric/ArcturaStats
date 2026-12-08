@@ -2396,7 +2396,7 @@ function gxClassVs(d){
   return h;
 }
 function gxObj(d){
-  var h=gxChips('ob',[['score','Score'],['cp','Control points'],['relic','Relics'],['mob','Mob kills'],['boss','Boss kills']],gx.ob),lg=d.log||[];
+  var h=gxChips('ob',[['score','Score'],['cp','Control points'],['relic','Relics'],['mob','Mob kills'],['boss','Boss kills'],['spend','Charge spends']],gx.ob),lg=d.log||[];
   if(gx.ob==='score'){
     h+=gxChips('sc',[['tot','Total'],['src','By source'],['lead','Lead']],gx.sc);
     var tl=d.scoreTl,xm=Math.max(d.duration||0,1),S;
@@ -2425,6 +2425,11 @@ function gxObj(d){
     h+='<div class="panel">'+table('gxrl',[{k:'name',l:'Player',f:function(r){return esc(r.name)}},{k:'pk',l:'Pickups',f:function(r){return num(r.pk)}},{k:'rp',l:'Re-pickups',f:function(r){return num(r.rp)}},{k:'cap',l:'Captures',f:function(r){return num(r.cap)}},{k:'dr',l:'Drops',f:function(r){return num(r.dr)}},{k:'ck',l:'Carrier kills',f:function(r){return num(r.ck)}},{k:'cs',l:'Carry time',f:function(r){return r.cs?dur(r.cs):'-'}}],
       gxPlayers(d).map(function(o){var s=o.p.stats||{};return {name:o.p.name,pk:s.relicPickups||o.p.relicPickups||0,rp:s.relicRepickups||0,cap:s.relicCaptures||o.p.relicCaps||0,dr:s.relicDrops||0,ck:s.carrierKills||o.p.carrierKills||0,cs:s.relicCarrySec||0}}))+'</div>';
     if(rl.length)h+='<div class="panel scroll"><h2>Relic events</h2><table><thead><tr>'+(d.multi?'<th scope="col">Match</th>':'')+'<th scope="col">Time</th><th scope="col">Event</th><th scope="col">Player</th><th scope="col">Team</th></tr></thead><tbody>'+rl.map(function(e){return '<tr>'+(d.multi?'<td>'+esc(e.mt||'')+'</td>':'')+'<td>'+dur(e.t)+'</td><td>'+esc(e.ty||'')+'</td><td>'+esc(e.a||'')+'</td><td>'+esc(teamName(e.team))+'</td></tr>'}).join('')+'</tbody></table></div>';
+  }else if(gx.ob==='spend'){
+    var sc=d.castLog;if(!sc)return h+'<div class="panel">'+gxNeed('No cast log in this match. '+GXOLD)+'</div>';
+    var sp=gxPlayers(d).map(function(o){var r={name:o.p.name,one:0,all:0,tot:0};sc.r.forEach(function(x){if(x[1]!==o.i)return;var n=sc.n[x[2]];if(n==='SpendCharges')r.one++;else if(n==='SpendCharges.All')r.all++});r.tot=r.one+r.all;return r}).filter(function(r){return r.tot});
+    if(!sp.length)return h+'<div class="panel">'+gxNeed('No charge spends in this match.')+'</div>';
+    h+='<div class="panel"><h2>Charge spends</h2><p class="note" style="margin:0 0 6px">Presses that spent charges (Stars). The ledger does not record how many were held or spent.</p>'+table('gxsp',[{k:'name',l:'Player',f:function(r){return esc(r.name)}},{k:'one',l:'Spend',f:function(r){return num(r.one)}},{k:'all',l:'Spend All',f:function(r){return num(r.all)}},{k:'tot',l:'Total',f:function(r){return num(r.tot)}}],sp)+'</div>';
   }else if(gx.ob==='mob'){
     var mk=lg.filter(function(e){return e.k==='mob'}),tiers=['Easy','Medium','Hard'],tl2={Lanemelee:'Lane melee',Laneranged:'Lane ranged',Lanehealer:'Lane healer',Lanetank:'Lane tank',Controlpoint:'Commander'},pm={};
     mk.forEach(function(e){if(e.tier&&tiers.indexOf(e.tier)<0)tiers.push(e.tier)});
