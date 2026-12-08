@@ -337,7 +337,7 @@ var SERIES=['var(--c-assassin)','var(--c-hunter)','var(--c-mystic)','var(--c-pri
 var TABS=[['players','Players'],['classes','Classes'],['skills','Skills'],['factions','Factions'],['map','Heat map'],['matches','Matches'],['events','Events'],['upload','Upload']];
 var $view=document.getElementById('view'),$nav=document.getElementById('nav');
 var remote={},local={},snaps={},snapDraft={name:'',sel:{}},evEdit={id:'',v:''},evMsg='',delSel={},confirmKey='',db=null,user=null,canWrite=true,canEdit=false,canDesign=false,loaded=false,dbState='loading';
-var sortState={dzsk:{k:'share',d:-1},dzb:{k:'t0',d:1},gxcv:{k:'dealt',d:-1},gxov:{k:'pct',d:-1},gxovs:{k:'pct',d:-1},gxovi:{k:'pct',d:-1},skcmp:{k:'total',d:-1},gxs:{k:'total',d:-1},gxsk:{k:'casts',d:-1},gxac:{k:'casts',d:-1},gxrg:{k:'he',d:-1},gxcp:{k:'caps',d:-1},gxrl:{k:'pk',d:-1},gxmb:{k:'tot',d:-1},bkm:{k:'dmg',d:-1},bkskill:{k:'total',d:-1},skills:{k:'total',d:-1},skusers:{k:'total',d:-1},objs:{k:'mobT',d:-1},snplayers:{k:'score',d:-1},snfac:{k:'team',d:1},fplayers:{k:'rating',d:-1},cboard:{k:'rating',d:-1},pside:{k:'name',d:1},adteam:{k:'team',d:1},adcls:{k:'dpm',d:-1},admatch:{k:'t',d:-1},players:{k:'rating',d:-1},match:{k:'rating',d:-1},classes:{k:'avgDmg',d:-1},pclass:{k:'rating',d:-1},phist:{k:'t',d:-1}};
+var sortState={dzsk:{k:'share',d:-1},dzb:{k:'t0',d:1},gxcv:{k:'dealt',d:-1},gxov:{k:'pct',d:-1},gxovs:{k:'pct',d:-1},gxovi:{k:'pct',d:-1},skcmp:{k:'total',d:-1},gxs:{k:'total',d:-1},gxsk:{k:'casts',d:-1},gxac:{k:'casts',d:-1},gxrg:{k:'he',d:-1},gxcp:{k:'caps',d:-1},gxrl:{k:'pk',d:-1},gxmb:{k:'tot',d:-1},gxorb:{k:'pts',d:-1},gxsp:{k:'tot',d:-1},bkm:{k:'dmg',d:-1},bkskill:{k:'total',d:-1},skills:{k:'total',d:-1},skusers:{k:'total',d:-1},objs:{k:'mobT',d:-1},snplayers:{k:'score',d:-1},snfac:{k:'team',d:1},fplayers:{k:'rating',d:-1},cboard:{k:'rating',d:-1},pside:{k:'name',d:1},adteam:{k:'team',d:1},adcls:{k:'dpm',d:-1},admatch:{k:'t',d:-1},players:{k:'rating',d:-1},match:{k:'rating',d:-1},classes:{k:'avgDmg',d:-1},pclass:{k:'rating',d:-1},phist:{k:'t',d:-1}};
 var hideBots=true,ratedOnly=false,uploads=[],offBuilds={},bfKey='';
 
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -1077,7 +1077,7 @@ function viewSnapshot(id){
     return '<details class="cdet"'+(ms.length<=3?'':'')+'><summary><a class="plink" href="#match-'+esc(m.id)+'">'+esc(mtitle(d))+'</a> '+resultTag(d)+' <span class="note" style="margin:0">'+dur(d.duration||0)+'</span></summary><div class="scroll"><table><thead><tr><th scope="col"><button type="button" disabled>Player</button></th><th scope="col"><button type="button" disabled>Team</button></th><th scope="col"><button type="button" disabled>Class</button></th><th scope="col"><button type="button" disabled>Pts</button></th><th scope="col"><button type="button" disabled>K/D</button></th><th scope="col"><button type="button" disabled>Mobs</button></th></tr></thead><tbody>'+pl.map(function(p){return '<tr><td><a class="plink" href="#player-'+slug(p.name)+'">'+esc(p.name)+'</a></td><td>'+teamTag(p.team)+'</td><td>'+(p.cls?clsCell(p.cls):'-')+'</td><td>'+num(p.score)+'</td><td>'+p.kills+'/'+p.deaths+'</td><td>'+p.mobKills+'</td></tr>'}).join('')+'</tbody></table></div>'+(d.partial?'<p class="note">Screenshot summary. The roster may be missing players cut off at the bottom of the screenshot.</p>':'')+'</details>'}).join('')+'</div>'+
     '<div class="panel"><h2>Classes</h2>'+(crow.length?crow.map(function(c){return '<div class="cb" style="grid-template-columns:90px 1fr 70px"><span>'+clsCell(c.cls)+'</span><div class="track"><i style="width:'+Math.round(100*c.picks/Math.max.apply(null,crow.map(function(x){return x.picks})))+'%;background:'+CCOL[c.cls]+'"></i></div><em>'+c.picks+' picks</em></div>'}).join(''):'<p class="note">No class data in these matches.</p>')+'</div></div>';
   st+=evClassTable(crow);
-  var tabs=[['stats','Stats &amp; accolades'],['map','Heat map']];if(canDesign){tabs.push(['graphs','Graphs']);if(ms.some(function(m){return anaHas(m.doc)}))tabs.push(['analysis','Analysis'])}tabs.push(['log','Event log']);
+  var tabs=[['stats','Stats &amp; accolades'],['map','Heat map'],['graphs','Graphs']];if(canDesign&&ms.some(function(m){return anaHas(m.doc)}))tabs.push(['analysis','Analysis']);tabs.push(['log','Event log']);
   var sn=subTabs('event-'+id,tabs);h+=sn.h;
   if(sn.cur==='stats')h+=st;
   else if(sn.cur==='map'){
@@ -1088,7 +1088,7 @@ function viewSnapshot(id){
     else if(hasMap){mapScope=ms.map(function(m){return m.id});h+='<div class="panel"><h2>Event heat map</h2>'+mapBody('')+'</div>'}else h+='<div class="panel"><h2>Event heat map</h2><p class="note">No match in this event has position data. Re-upload its Match Ledger files to get a heat map.</p></div>';
     h+=anaEventSections(ms,'map');
   }
-  else if(sn.cur==='graphs')h+=viewGraphsEvent(id,ms,(ms.some(function(m){return dmgPlayers(m.doc).length})?classVs(null,ms.map(function(m){return gxTyped(m.doc)})):'')+evProgress(ms)+evControl(ms)+evScoreSources(ms)+anaEventSections(ms,'graphs'));
+  else if(sn.cur==='graphs')h+=viewGraphsEvent(id,ms,(ms.some(function(m){return dmgPlayers(m.doc).length})?classVs(null,ms.map(function(m){return gxTyped(m.doc)})):'')+evProgress(ms)+evControl(ms)+evScoreSources(ms)+anaEventSections(ms,'graphs'))||'<div class="panel"><p class="note">No graph data for this event.</p></div>';
   else if(sn.cur==='analysis')h+=anaEventSections(ms,'analysis');
   else{var er=[];ms.forEach(function(m){(m.doc.events||[]).forEach(function(e){er.push({m:mtitle(m.doc),e:e})})});
     h+='<div class="panel"><h2>Events</h2>'+(er.length?'<ul class="events">'+er.slice(0,400).map(function(r){return '<li><time>'+dur(r.e.t)+'</time><span class="tag'+(r.e.k==='boss'?' warn':'')+'">'+esc(r.e.k==='kill'?'Kill':r.e.k==='boss'?'Boss':'Point')+'</span><span>'+esc(r.e.x)+' <span class="note" style="margin:0">'+esc(r.m)+'</span></span></li>'}).join('')+'</ul>'+(er.length>400?'<p class="note">Showing the first 400 of '+er.length+'.</p>':''):'<p class="note">No kills or captures in these logs.</p>')+'</div>'}
@@ -2159,12 +2159,12 @@ function viewMatch(id){
   ],rows,null,function(r){return TEAMS[r.team]?'--tc:'+TEAMS[r.team].col:''})+'</div>';
   st+=objPanel(d,(d.players||[]).filter(function(p){return !(hideBots&&isBot(p.name))}));
   st+=ratingNote();
-  var tabs=[['stats','Stats &amp; accolades']];if(canDesign)tabs.push(['break','Breakdown']);if(d.ledger)tabs.push(['map','Heat map']);if(canDesign){tabs.push(['graphs','Graphs']);if(anaHas(d))tabs.push(['analysis','Analysis'])}tabs.push(['log','Event log']);
+  var tabs=[['stats','Stats &amp; accolades']];if(canDesign)tabs.push(['break','Breakdown']);if(d.ledger)tabs.push(['map','Heat map']);tabs.push(['graphs','Graphs']);if(canDesign&&anaHas(d))tabs.push(['analysis','Analysis']);tabs.push(['log','Event log']);
   var sn=subTabs('match-'+id,tabs);h+=sn.h;
   if(sn.cur==='stats')h+=st;
   else if(sn.cur==='break')h+=viewBreakdown(id,d);
   else if(sn.cur==='map'){mapScope=null;h+='<div class="panel"><h2>Heat map and event timeline</h2>'+mapBody(id)+'</div>'+anaMatchSections(id,d,'map')}
-  else if(sn.cur==='graphs')h+=d.ledger?viewGraphs(id,d):anaMatchSections(id,d,'graphs')+teamDamage(d);
+  else if(sn.cur==='graphs')h+=(d.ledger?viewGraphs(id,d):anaMatchSections(id,d,'graphs')+teamDamage(d))||'<div class="panel"><p class="note">No graph data for this match.</p></div>';
   else if(sn.cur==='analysis')h+=anaMatchSections(id,d,'analysis');
   else h+='<div class="panel"><h2>Events</h2>'+
     ((d.events||[]).length?'<ul class="events">'+d.events.map(function(e){return '<li><time>'+dur(e.t)+'</time><span class="tag'+(e.k==='boss'?' warn':'')+'">'+esc(e.k==='kill'?'Kill':e.k==='boss'?'Boss':'Point')+'</span><span>'+esc(e.x)+'</span></li>'}).join('')+'</ul>':'<p class="note">No kills or captures in this log.</p>')+'</div>';
