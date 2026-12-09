@@ -2611,14 +2611,34 @@ function viewUpload(){if(!canEdit)return '<div><h1>Upload</h1></div>'+empty('Adm
 /* ---- routing and render ---- */
 /* ---- map: heat map and event time table (needs Match Ledger uploads, which carry positions) ---- */
 var MAPW=1400,MAPH=1749;
-var MAPC=(function(){var d={x0:701.3,sx:3.436,y0:799.8,sy:3.486};try{var s=JSON.parse(localStorage.getItem('arctura-mapcal4')||'null');if(s&&s.sx&&s.sy)d=s}catch(e){}return d})();
-function mpx(x){return MAPC.x0+x*MAPC.sx}function mpy(y){return MAPC.y0+y*MAPC.sy}
+/* Game coordinates to canvas pixels. The map picture is painted, so no single offset and scale fits it. MAPANCHOR pairs a place in the game (the four control points, the 20 camps and the centre) with the centre of its symbol on the 1122 wide picture. A smooth bend (thin plate spline) puts every anchor exactly on its symbol and carries everything in between with it.
+   When the picture or the camps change, re-measure the symbol centres here. */
+var MAPPIC=MAPW/1122;
+var MAPANCHOR=[[0,-150,561.5,223.5],[-150,0,148.5,637.5],[150,0,973.5,638.5],[0,150,567.5,1058.5],[0,0,568.5,643.5],
+  [-87,-132,318.5,262],[72,-141,779.5,245],[45,-48,698.5,493],[-45,49,441.5,783],[-73,142,342.5,1024],[87,132,806.5,998],
+  [-109,-105,261.5,346],[69,-71,760.5,413],[0,-67,562.5,483],[1,66,575.5,800],[-68,70,364.5,865],[109,105,869.5,937],
+  [-39,-111,446.5,319.5],[-1,-77,560.5,413.5],[-54,-22,409.5,575.5],[53,-29,725.5,569.5],[-53,29,412.5,721.5],[53,22,730.5,725.5],[1,77,575.5,868.5],[39,111,684.5,971.5]];
+var mapWarp=(function(){
+  var n=MAPANCHOR.length,N=n+3,A=[],i,j,c,r;
+  function U(dx,dy){var q=dx*dx+dy*dy;return q?q*Math.log(q)/2:0}
+  for(i=0;i<N;i++){A.push([]);for(j=0;j<N+2;j++)A[i].push(0)}
+  MAPANCHOR.forEach(function(a,i){MAPANCHOR.forEach(function(b,j){A[i][j]=U(a[0]-b[0],a[1]-b[1])});[1,a[0],a[1]].forEach(function(v,k){A[i][n+k]=v;A[n+k][i]=v});A[i][N]=a[2];A[i][N+1]=a[3]});
+  for(c=0;c<N;c++){var m=c;for(r=c+1;r<N;r++)if(Math.abs(A[r][c])>Math.abs(A[m][c]))m=r;var t=A[c];A[c]=A[m];A[m]=t;
+    for(r=0;r<N;r++){if(r===c)continue;var f=A[r][c]/A[c][c];for(j=c;j<N+2;j++)A[r][j]-=f*A[c][j]}}
+  var W=A.map(function(row,i){return [row[N]/row[i],row[N+1]/row[i]]}),memo=new Map();
+  return function(x,y){var key=x+','+y,v=memo.get(key);if(v)return v;
+    var px=W[n][0]+W[n+1][0]*x+W[n+2][0]*y,py=W[n][1]+W[n+1][1]*x+W[n+2][1]*y;
+    for(var i=0;i<n;i++){var u=U(x-MAPANCHOR[i][0],y-MAPANCHOR[i][1]);px+=W[i][0]*u;py+=W[i][1]*u}
+    v=[px*MAPPIC,py*MAPPIC];if(memo.size>50000)memo.clear();memo.set(key,v);return v}})();
+function mpx(x,y){return mapWarp(x,y)[0]}function mpy(x,y){return mapWarp(x,y)[1]}
+/* pixels per metre, for rings drawn to scale */
+var MAPM=2.82*MAPPIC;
 var MAPZONES={North:[0,-150],South:[0,150],West:[-150,0],East:[150,0],Center:[0,0]};
 var mapS={match:'all',mode:'pos',team:'all',player:'',types:{kill:1,mob:1,boss:1,relic:1,cp:1},t0:0,t1:99999,ph:0,showCp:true,showPl:true,showSym:true,upto:false,timer:0,dot:{mob:0,boss:0,relic:0,cp:0,kill:0,arrow:0,mark:0,killer:0},focus:null,radius:26,raf:0,hideSus:true};
 var mapImg={},mapImgState=0;
 function mapLoad(){
   if(mapImgState)return;mapImgState=1;
-  var names={arena:'arena.jpg?v=2',zekar:'cp-zekar.png',elysiant:'cp-elysiant.png',neutral:'cp-neutral.png',relic0:'relic-elysiant.png',relic1:'relic-zekar.png',Hunter:'class-hunter.png',Priest:'class-priest.png',Mystic:'class-mystic.png',Assassin:'class-assassin.png',Warrior:'class-warrior.png'},ks=Object.keys(names),n=0;
+  var names={arena:'arena.jpg?v=2',symLayer:'arena-symbols.png?v=1',relic0:'relic-elysiant.png',relic1:'relic-zekar.png',Hunter:'class-hunter.png',Priest:'class-priest.png',Mystic:'class-mystic.png',Assassin:'class-assassin.png',Warrior:'class-warrior.png'},ks=Object.keys(names),n=0;
   ks.forEach(function(k){var i=new Image();i.onload=i.onerror=function(){mapImg[k]=i.width?i:null;if(++n===ks.length){mapImgState=2;mapUpdate()}};i.src='/map/'+names[k]});
 }
 function mapMatches(){return allMatches().filter(function(m){var d=m.doc;return (!mapScope||mapScope.indexOf(m.id)>=0)&&d.ledger&&(d.players||[]).some(function(p){return p.pos&&p.pos.length})}).sort(function(a,b){return playedAt(b.doc)-playedAt(a.doc)})}
@@ -2641,14 +2661,14 @@ function mapPoints(){
     if(md==='pos'){(d.players||[]).forEach(function(p){if(hideBots&&isBot(p.name))return;if(mapS.team!=='all'&&p.team!==+mapS.team)return;if(mapS.player&&p.name!==mapS.player)return;
       (p.pos||[]).forEach(function(q){if(q[3]&&q[0]>=mapS.t0&&q[0]<=mapS.t1&&(!mapS.upto||q[0]<=mapS.ph)&&!(mapS.hideSus&&susHas(p,q[0])))out.push([q[1],q[2]])})});return}
     var PM={};(d.players||[]).forEach(function(p){PM[p.name]=p});
-    (d.log||[]).forEach(function(e){var ok=md==='obj'?(e.k==='cp'||e.k==='relic'||e.k==='boss'):e.k===md;if(!ok||!mapPass(e)||(mapS.upto&&e.t>mapS.ph)||(e.k==='mob'&&susKill(PM[e.a],e.t)))return;var q=[e.x,e.y];if(e.k==='mob'){var bc=mobSpot(e,campsFor(d));if(bc)q=[campX(bc),campY(bc)]}else if(e.k==='boss')q=[0,0];else if(e.k==='cp'&&MAPZONES[e.cp])q=MAPZONES[e.cp];out.push(q)})});
+    (d.log||[]).forEach(function(e){var ok=md==='obj'?(e.k==='cp'||e.k==='relic'||e.k==='boss'):e.k===md;if(!ok||!mapPass(e)||(mapS.upto&&e.t>mapS.ph)||(e.k==='mob'&&susKill(PM[e.a],e.t)))return;var q=[e.x,e.y];if(e.k==='mob'){var bc=mobSpot(e,campsFor(d));if(bc)q=[bc[0],bc[1]]}else if(e.k==='boss')q=[0,0];else if(e.k==='cp'&&MAPZONES[e.cp])q=MAPZONES[e.cp];out.push(q)})});
   return out;
 }
 function mapHeat(ctx,pts){
   if(!pts.length)return;
   var S=4,GW=Math.ceil(MAPW/S),GH=Math.ceil(MAPH/S),g=new Float32Array(GW*GH),R=Math.max(2,Math.round(mapS.radius/S)),K=[];
   for(var j=-R;j<=R;j++)for(var i=-R;i<=R;i++){var d2=(i*i+j*j)/(R*R);K.push(d2<=1?Math.exp(-3*d2):0)}
-  pts.forEach(function(p){var cx=Math.round(mpx(p[0])/S),cy=Math.round(mpy(p[1])/S);
+  pts.forEach(function(p){var cx=Math.round(mpx(p[0],p[1])/S),cy=Math.round(mpy(p[0],p[1])/S);
     for(var j=-R;j<=R;j++){var y=cy+j;if(y<0||y>=GH)continue;for(var i=-R;i<=R;i++){var x=cx+i;if(x<0||x>=GW)continue;g[y*GW+x]+=K[(j+R)*(2*R+1)+i+R]}}});
   var mx=0;for(var q=0;q<g.length;q++)if(g[q]>mx)mx=g[q];if(!mx)return;
   var cv=document.createElement('canvas');cv.width=GW;cv.height=GH;var c2=cv.getContext('2d'),im=c2.createImageData(GW,GH);
@@ -2662,11 +2682,11 @@ var MAPDOT={mob:['Mob kills','#ff8a00'],boss:['Boss kills','#ff2bd6'],relic:['Re
 /* what each map tab shows: its own dots, and whether the control point owners and players at the playhead apply */
 var MAPUI={pos:{dots:[],cp:1,pl:1},kill:{dots:['mark','killer','arrow'],cp:0,pl:0},mob:{dots:['mob','boss'],cp:0,pl:0},obj:{dots:['cp','relic','boss'],cp:1,pl:1}};
 function mapPreset(md){var d={mob:0,boss:0,relic:0,cp:0,kill:0,arrow:0,mark:0,killer:0};(MAPUI[md]||MAPUI.pos).dots.forEach(function(k){d[k]=1});return d}
-/* Camp layouts, by the date of the match. Each camp is [x, y, tier, picture x, picture y]: x,y is where the ledger spawns its mobs (used to place kills), the last two are where the symbol sits on the map picture.
+/* Camp layouts, by the date of the match. Each camp is [x, y, tier], where the ledger spawns its mobs. The current ones are also anchors in MAPANCHOR above, so they sit on the symbols of the picture.
    MAPCAMPS is the current layout (20 camps, from the map picture). Dec 7 also had the two far-corner Easy camps. Before Dec 7 there were two more Medium camps where the buff spawns are now, and the two camps either side of the centre had their tiers the other way round. */
-var MAPCAMPS=[[-87,-132,"Hard",-88,-135],[72,-141,"Hard",79,-141],[45,-48,"Hard",50,-52],[-45,49,"Hard",-44,52],[-73,142,"Hard",-80,138],[87,132,"Hard",89,129],
-  [-109,-105,"Medium",-109,-106],[69,-71,"Medium",72,-82],[0,-67,"Medium",0,-57],[1,66,"Medium",5,57],[-68,70,"Medium",-72,80],[109,105,"Medium",112,106],
-  [-39,-111,"Easy",-42,-115],[-1,-77,"Easy",0,-82],[-54,-22,"Easy",-55,-24],[53,-29,"Easy",60,-25],[-53,29,"Easy",-54,29],[53,22,"Easy",61,30],[1,77,"Easy",5,82],[39,111,"Easy",45,118]];
+var MAPCAMPS=[[-87,-132,"Hard"],[72,-141,"Hard"],[45,-48,"Hard"],[-45,49,"Hard"],[-73,142,"Hard"],[87,132,"Hard"],
+  [-109,-105,"Medium"],[69,-71,"Medium"],[0,-67,"Medium"],[1,66,"Medium"],[-68,70,"Medium"],[109,105,"Medium"],
+  [-39,-111,"Easy"],[-1,-77,"Easy"],[-54,-22,"Easy"],[53,-29,"Easy"],[-53,29,"Easy"],[53,22,"Easy"],[1,77,"Easy"],[39,111,"Easy"]];
 var MAPCAMPS_DEC7=MAPCAMPS.concat([[101,-115,"Easy"],[-101,115,"Easy"]]);
 var MAPCAMPS_OLD=[[-86,-132,"Hard"],[73,-142,"Hard"],[45,-48,"Hard"],[-46,48,"Hard"],[-73,142,"Hard"],[86,132,"Hard"],
   [-109,-105,"Medium"],[69,-71,"Medium"],[-47,-51,"Medium"],[47,51,"Medium"],[-1,-77,"Medium"],[1,77,"Medium"],[-69,71,"Medium"],[109,105,"Medium"],
@@ -2675,9 +2695,9 @@ var MAPCAMPS_OLD=[[-86,-132,"Hard"],[73,-142,"Hard"],[45,-48,"Hard"],[-46,48,"Ha
   .map(function(c){return MAPCAMPS_DEC7.filter(function(n){return n[2]===c[2]&&Math.hypot(n[0]-c[0],n[1]-c[1])<=3})[0]||c});
 function matchDay(d){var m=/(\d{4})\D(\d\d)\D(\d\d)/.exec((d&&d.meta&&d.meta.startedLocal)||'')||/(\d{4})-(\d\d)-(\d\d)/.exec((d&&d.name)||'');return m?m[1]+'-'+m[2]+'-'+m[3]:''}
 function campsFor(d){var day=matchDay(d);return !day||day>'2026-12-07'?MAPCAMPS:day==='2026-12-07'?MAPCAMPS_DEC7:MAPCAMPS_OLD}
-function campX(c){return c.length>3?c[3]:c[0]}function campY(c){return c.length>3?c[4]:c[1]}
-var MAPBUFFS=[[-47,-49],[50,53]];
-function mapCpPx(k){var z=MAPZONES[k];return z?[mpx(z[0]),mpy(z[1])]:null}
+/* buff spawns and relic bases: symbol centres on the picture */
+var MAPBUFFS=[[433.5,503.5],[698.5,788.5]];
+function mapCpPx(k){var z=MAPZONES[k];return z?[mpx(z[0],z[1]),mpy(z[0],z[1])]:null}
 /* mobs leash at 20 m, and one map unit is one metre. Each camp holds one tier, and mobs die to ranged attacks, so a kill goes to the nearest camp of the kill's own tier within CAMP_REACH of where the killer stood (a player shooting from a control point is the usual case). With no tier, or no same-tier camp that close, it goes to the nearest camp. */
 var CAMP_LEASH=20,CAMP_REACH=70;
 /* lane mobs and Commanders do not belong to a camp, so their kills stay where they happened */
@@ -2700,37 +2720,42 @@ function suspectOf(d){
 function susHas(p,t){return !!(p&&p.__sus&&p.__sus.some(function(r){return t>=r[0]-2.5&&t<=r[1]+2.5}))}
 function susKill(p,t){return !!(mapS.hideSus&&p&&p.__susK&&p.__susK.some(function(k){return Math.abs(k-t)<0.05}))}
 var MAPTIER={Easy:['#d08cf5',9],Medium:['#f4f07c',11],Hard:['#63ecec',14]};
-var RELIC_HOME={0:[117,-68],1:[-114,66]};
+var RELIC_HOME={0:[882,450.5],1:[249,826.5]};
 /* one shape per kind of place, in a 40 by 40 box centred on 0,0. The same paths draw the map and the legend. */
 var MAPSYM={Easy:['M0-17a17 17 0 1 1 0 34a17 17 0 1 1 0-34Z','M-8-8h16v16h-16Z'],
   Medium:['M0-19L19 0L0 19L-19 0Z','M0-8a8 8 0 1 1 0 16a8 8 0 1 1 0-16Z'],
-  Hard:['M0-19L18 15L-18 15Z','M0-3a8 8 0 1 1 0 16a8 8 0 1 1 0-16Z'],
+  Hard:['M0-17L18 17L-18 17Z','M0-1a8 8 0 1 1 0 16a8 8 0 1 1 0-16Z'],
+  cp:['M0-19L19 0L0 19L-19 0Z','M0-11L11 0L0 11L-11 0ZM0-4L-4 0L0 4L4 0Z'],
   boss:['M0-18a18 18 0 1 1 0 36a18 18 0 1 1 0-36Z','M-11-11Q-7-3 0-6Q7-3 11-11Q12-3 8 0Q9 6 4 7L3 11L-3 11L-4 7Q-9 6-8 0Q-12-3-11-11Z'],
   buff:['M0-19L19 0L0 19L-19 0Z','M0-12L4-1L0 9L-4-1ZM-9-4L-4 3L-2 9L-8 5ZM9-4L4 3L2 9L8 5Z'],
   base:['M0-19a19 19 0 1 1 0 38a19 19 0 1 1 0-38Z','M-11 10V-6h4v3h3v-8h2v3h4v-3h2v8h3v-3h4V10H3V4a3 3 0 0 0-6 0v6Z']};
 /* the relic bases use brighter shades than the team colours, which are too dark to read on the picture */
-var MAPSYMCOL={boss:'#ff3b30',buff:'#ffb300',base:['#c04dff','#35e035']};
-var mapSymP={};
+var MAPSYMCOL={cp:'#ffffff',boss:'#ff3b30',buff:'#ffb300',base:['#c04dff','#35e035']};
+var mapSymP={},MAPSIZE={Easy:63,Medium:67,Hard:70};
 function mapSym(ctx,kind,x,y,size,col){var p=mapSymP[kind]||(mapSymP[kind]=MAPSYM[kind].map(function(d){return new Path2D(d)}));
   ctx.save();ctx.translate(x,y);ctx.scale(size/40,size/40);ctx.lineJoin='round';
   ctx.fillStyle='rgba(0,0,0,.45)';ctx.fill(p[0]);ctx.lineWidth=7;ctx.strokeStyle='rgba(0,0,0,.85)';ctx.stroke(p[0]);ctx.lineWidth=3.2;ctx.strokeStyle=col;ctx.stroke(p[0]);
-  if(kind==='Easy'||kind==='Medium'||kind==='Hard'){ctx.lineWidth=2.6;ctx.stroke(p[1])}else{ctx.fillStyle=col;ctx.fill(p[1])}
+  if(kind==='Easy'||kind==='Medium'||kind==='Hard'){ctx.lineWidth=2.6;ctx.stroke(p[1])}else{ctx.fillStyle=col;ctx.fill(p[1],'evenodd')}
   ctx.restore()}
-function mapSymSvg(kind,col){return '<svg width="20" height="20" viewBox="-21 -21 42 42" aria-hidden="true" style="vertical-align:-5px"><path d="'+MAPSYM[kind][0]+'" fill="#10141c" stroke="'+col+'" stroke-width="3.4"/><path d="'+MAPSYM[kind][1]+'" fill="'+(/^(Easy|Medium|Hard)$/.test(kind)?'none" stroke="'+col+'" stroke-width="3':col)+'"/></svg>'}
+function mapSymSvg(kind,col){return '<svg width="20" height="20" viewBox="-21 -21 42 42" aria-hidden="true" style="vertical-align:-5px"><path d="'+MAPSYM[kind][0]+'" fill="#10141c" stroke="'+col+'" stroke-width="3.4"/><path d="'+MAPSYM[kind][1]+'" fill-rule="evenodd" fill="'+(/^(Easy|Medium|Hard)$/.test(kind)?'none" stroke="'+col+'" stroke-width="3':col)+'"/></svg>'}
 function mapLegend(){
   function it(ic,t){return '<span style="white-space:nowrap">'+ic+' '+t+'</span>'}
   return '<p class="note maplegend" style="display:flex;flex-wrap:wrap;gap:6px 16px;margin:8px 2px 0">'+
-    it('<img src="/map/cp-neutral.png" alt="" width="20" height="20" style="vertical-align:-5px">','Control point')+
+    it(mapSymSvg('cp',MAPSYMCOL.cp),'Control point')+
     it(mapSymSvg('base',MAPSYMCOL.base[0]),teamName(0)+' relic')+it(mapSymSvg('base',MAPSYMCOL.base[1]),teamName(1)+' relic')+
     it(mapSymSvg('buff',MAPSYMCOL.buff),'Buff spawn')+it(mapSymSvg('Easy',MAPTIER.Easy[0]),'Easy camp')+it(mapSymSvg('Medium',MAPTIER.Medium[0]),'Med camp')+
     it(mapSymSvg('Hard',MAPTIER.Hard[0]),'Hard camp')+it(mapSymSvg('boss',MAPSYMCOL.boss),'Center boss')+'</p>'}
 /* the fixed places: boss, relic bases and buff spawns. Mob camps are drawn by mapDots. Buff spawns did not exist before Dec 7. */
+/* The symbols come from the legend picture (map/arena-symbols.png: only what that picture adds to the clean one), drawn over the heat. They show the current camps, so a match with another layout gets the drawn symbols instead. */
+function mapLayerOn(sel){return !!(mapS.showSym&&mapImg.symLayer&&(sel.length!==1||campsFor(sel[0].doc)===MAPCAMPS))}
 function mapPlaces(ctx,sel,k){
-  if(!mapS.showSym)return;
-  var s=46*Math.max(k,.55);
-  mapSym(ctx,'boss',mpx(0),mpy(0),s*1.3,MAPSYMCOL.boss);
-  if(!(sel.length===1&&campsFor(sel[0].doc)===MAPCAMPS_OLD))MAPBUFFS.forEach(function(b){mapSym(ctx,'buff',mpx(b[0]),mpy(b[1]),s*1.2,MAPSYMCOL.buff)});
-  if(!mapS.dot.relic)[0,1].forEach(function(t){mapSym(ctx,'base',mpx(RELIC_HOME[t][0]),mpy(RELIC_HOME[t][1]),s*1.5,MAPSYMCOL.base[t])});
+  if(!mapS.showSym||mapLayerOn(sel))return;
+  var s=Math.max(k,.55);
+  /* where the control point layer is off, the platforms still get their plain white symbol */
+  if(!mapS.showCp&&!mapLayerOn(sel))Object.keys(MAPZONES).forEach(function(n){if(n!=='Center'){var A=mapCpPx(n);mapSym(ctx,'cp',A[0],A[1],122*s,MAPSYMCOL.cp)}});
+  mapSym(ctx,'boss',mpx(0,0),mpy(0,0),82*s,MAPSYMCOL.boss);
+  if(!(sel.length===1&&campsFor(sel[0].doc)===MAPCAMPS_OLD))MAPBUFFS.forEach(function(b){mapSym(ctx,'buff',b[0]*MAPPIC,b[1]*MAPPIC,88*s,MAPSYMCOL.buff)});
+  if(!mapS.dot.relic)[0,1].forEach(function(t){mapSym(ctx,'base',RELIC_HOME[t][0]*MAPPIC,RELIC_HOME[t][1]*MAPPIC,101*s,MAPSYMCOL.base[t])});
 }
 function mapK(){return Math.max(0.35,1/mapZ().z)}
 function relicState(d,t){
@@ -2746,15 +2771,15 @@ function relicState(d,t){
 function mapPlayerAt(d,name,t){var q=null;(d.players||[]).forEach(function(p){if(p.name!==name)return;(p.pos||[]).forEach(function(z){if(z[0]<=t)q=z})});return q}
 function mapDots(ctx,sel,one,k){
   /* mob camps: each camp stays at its home spot and is marked when a mob there dies */
-  if(mapS.dot.mob||mapS.showSym){var cnt={},used=(sel.length===1?campsFor(sel[0].doc):MAPCAMPS).slice();
+  if(mapS.dot.mob||mapS.showSym){var cnt={},layer=mapLayerOn(sel),used=(sel.length===1?campsFor(sel[0].doc):MAPCAMPS).slice();
     sel.forEach(function(m){var PMs={};(m.doc.players||[]).forEach(function(p){PMs[p.name]=p});(m.doc.log||[]).forEach(function(e){if(e.k!=='mob'||!mapPass(e)||(mapS.upto&&e.t>mapS.ph)||susKill(PMs[e.a],e.t))return;var c=mobSpot(e,campsFor(m.doc));if(c){var key=c[0]+','+c[1];cnt[key]=(cnt[key]||0)+1;if(mapS.dot.mob&&used.indexOf(c)<0)used.push(c)}})});
-    used.forEach(function(c){var T=MAPTIER[c[2]],x=mpx(campX(c)),y=mpy(campY(c)),n=mapS.dot.mob?cnt[c[0]+','+c[1]]||0:0;
-      if(mapS.dot.mob){ctx.save();ctx.beginPath();ctx.arc(x,y,CAMP_LEASH*MAPC.sx,0,6.3);ctx.setLineDash([7*k,7*k]);ctx.lineWidth=1.6*k;ctx.strokeStyle=T[0];ctx.globalAlpha=.6;ctx.stroke();ctx.restore()}
-      mapSym(ctx,c[2],x,y,(40+T[1])*Math.max(k,.55),T[0]);
+    used.forEach(function(c){var T=MAPTIER[c[2]],x=mpx(c[0],c[1]),y=mpy(c[0],c[1]),n=mapS.dot.mob?cnt[c[0]+','+c[1]]||0:0;
+      if(mapS.dot.mob){ctx.save();ctx.beginPath();ctx.arc(x,y,CAMP_LEASH*MAPM,0,6.3);ctx.setLineDash([7*k,7*k]);ctx.lineWidth=1.6*k;ctx.strokeStyle=T[0];ctx.globalAlpha=.6;ctx.stroke();ctx.restore()}
+      if(!layer||MAPCAMPS.indexOf(c)<0)mapSym(ctx,c[2],x,y,MAPSIZE[c[2]]*Math.max(k,.55),T[0]);
       if(n){var bx=x+23*k,by=y-23*k;ctx.beginPath();ctx.arc(bx,by,(n>99?22:17)*k,0,6.3);ctx.fillStyle='#fff';ctx.fill();ctx.lineWidth=3*k;ctx.strokeStyle='rgba(0,0,0,.9)';ctx.stroke();ctx.font='700 '+(22*k)+'px sans-serif';ctx.textAlign='center';ctx.fillStyle='#000';ctx.fillText(n,bx,by+8*k)}})}
   sel.forEach(function(m){(m.doc.log||[]).forEach(function(e){
     if(e.k==='mob'||e.k==='relic'||e.k==='cp'||!mapS.dot[e.k]||!mapPass(e))return;if(mapS.upto&&e.t>mapS.ph)return;
-    var x=e.k==='boss'?mpx(0):mpx(e.x),y=e.k==='boss'?mpy(0):mpy(e.y),tc=TEAMS[e.team]?TEAMS[e.team].col:'#888';
+    var x=e.k==='boss'?mpx(0,0):mpx(e.x,e.y),y=e.k==='boss'?mpy(0,0):mpy(e.x,e.y),tc=TEAMS[e.team]?TEAMS[e.team].col:'#888';
     ctx.lineWidth=3*k;ctx.strokeStyle='rgba(0,0,0,.9)';
     var r=(e.k==='boss'?17:6)*k;
     ctx.beginPath();ctx.arc(x,y,r,0,6.3);ctx.fillStyle=MAPDOT[e.k][1];ctx.fill();ctx.stroke();
@@ -2770,7 +2795,7 @@ function mapArrows(ctx,sel,k){
     (m.doc.log||[]).forEach(function(e){
       if(e.k!=='death'||!mapPass(e)||(mapS.upto&&e.t>mapS.ph))return;
       var kp=mapKillerAt(PM[e.a],e.t);if(!kp)return;
-      var kx=mpx(kp[0]),ky=mpy(kp[1]),vx=mpx(e.x),vy=mpy(e.y),dx=vx-kx,dy=vy-ky,len=Math.hypot(dx,dy);if(len<1)return;
+      var kx=mpx(kp[0],kp[1]),ky=mpy(kp[0],kp[1]),vx=mpx(e.x,e.y),vy=mpy(e.x,e.y),dx=vx-kx,dy=vy-ky,len=Math.hypot(dx,dy);if(len<1)return;
       var ux=dx/len,uy=dy/len,kt=PM[e.a]&&TEAMS[PM[e.a].team]?TEAMS[PM[e.a].team].col:'#ddd',vt=TEAMS[e.team]?TEAMS[e.team].col:'#ddd';
       /* the arrow stops short of the victim, which gets an X; a short hop keeps a small head instead of a backwards one */
       var tl=Math.max(len-15*k,len*.5),tx=kx+ux*tl,ty=ky+uy*tl,hs=Math.min(22*k,Math.max(tl*.8,10*k)),bx=tx-ux*hs,by=ty-uy*hs;
@@ -2783,9 +2808,9 @@ function mapArrows(ctx,sel,k){
 }
 function mapRelics(ctx,one,k){
   if(!mapS.dot.relic)return;var S=one?relicState(one,mapS.ph):{0:{st:'home'},1:{st:'home'}};
-  [0,1].forEach(function(rt){var im=mapImg['relic'+rt],H=RELIC_HOME[rt],hx=mpx(H[0]),hy=mpy(H[1]),st=S[rt],x=hx,y=hy,sz=58*k,glow=TEAMS[rt].col;
-    if(st.st==='ground'){x=mpx(st.x);y=mpy(st.y)}
-    else if(st.st==='carried'){var q=mapPlayerAt(one,st.by,mapS.ph);if(q&&q[3]){x=mpx(q[1]);y=mpy(q[2])+25*k;sz=32*k;glow=TEAMS[st.team]?TEAMS[st.team].col:glow}}
+  [0,1].forEach(function(rt){var im=mapImg['relic'+rt],H=RELIC_HOME[rt],hx=H[0]*MAPPIC,hy=H[1]*MAPPIC,st=S[rt],x=hx,y=hy,sz=58*k,glow=TEAMS[rt].col;
+    if(st.st==='ground'){x=mpx(st.x,st.y);y=mpy(st.x,st.y)}
+    else if(st.st==='carried'){var q=mapPlayerAt(one,st.by,mapS.ph);if(q&&q[3]){x=mpx(q[1],q[2]);y=mpy(q[1],q[2])+25*k;sz=32*k;glow=TEAMS[st.team]?TEAMS[st.team].col:glow}}
     if(x!==hx||y!==hy){ctx.beginPath();ctx.arc(hx,hy,24*k,0,6.3);ctx.lineWidth=2.5*k;ctx.setLineDash([6*k,5*k]);ctx.strokeStyle=TEAMS[rt].col;ctx.stroke();ctx.setLineDash([])}
     ctx.save();ctx.shadowColor=glow;ctx.shadowBlur=(st.st==='carried'?14:12)*k;
     if(im)ctx.drawImage(im,x-sz/2,y-sz/2,sz,sz);else{ctx.beginPath();ctx.arc(x,y,12*k,0,6.3);ctx.fillStyle=TEAMS[rt].col;ctx.fill()}
@@ -2814,26 +2839,27 @@ function mapDraw(){
   ctx.fillStyle='rgba(0,0,0,.18)';ctx.fillRect(0,0,MAPW,MAPH);
   mapHeat(ctx,mapPoints());
   var sel=mapSel(),one=mapS.match!=='all'&&sel.length===1?sel[0].doc:null;
-  if(mapS.showCp)Object.keys(MAPZONES).forEach(function(k){if(k==='Center')return;var z=MAPZONES[k],o=one?mapCpOwner(one,k,mapS.ph):-1,im=o===0?mapImg.elysiant:o===1?mapImg.zekar:mapImg.neutral;
+  if(mapLayerOn(sel))ctx.drawImage(mapImg.symLayer,0,0,MAPW,MAPH);
+  if(mapS.showCp)Object.keys(MAPZONES).forEach(function(k){if(k==='Center')return;var z=MAPZONES[k],o=one?mapCpOwner(one,k,mapS.ph):-1;
     if(one&&k==='East'&&!(one.cpTl||[]).some(function(e){return e.cp==='East'}))ctx.globalAlpha=.45;
-    var A=mapCpPx(k);if(im)ctx.drawImage(im,A[0]-44,A[1]-48,88,88);ctx.globalAlpha=1;
-    ctx.font='700 22px sans-serif';ctx.textAlign='center';ctx.lineWidth=4;ctx.strokeStyle='rgba(0,0,0,.8)';ctx.fillStyle='#fff';ctx.strokeText(k,A[0],A[1]+62);ctx.fillText(k,A[0],A[1]+62)});
+    var A=mapCpPx(k);if(o===0||o===1||!mapLayerOn(sel))mapSym(ctx,'cp',A[0],A[1],122*Math.max(mapK(),.55),o===0||o===1?MAPSYMCOL.base[o]:MAPSYMCOL.cp);ctx.globalAlpha=1;
+    ctx.font='700 22px sans-serif';ctx.textAlign='center';ctx.lineWidth=4;ctx.strokeStyle='rgba(0,0,0,.8)';ctx.fillStyle='#fff';ctx.strokeText(k,A[0],A[1]+82);ctx.fillText(k,A[0],A[1]+82)});
   var K=mapK();
   mapPlaces(ctx,sel,K);
   mapDots(ctx,sel,one,K);
   mapArrows(ctx,sel,K);
-  if(mapS.dot.killer)sel.forEach(function(m){var PM={};(m.doc.players||[]).forEach(function(p){PM[p.name]=p});(m.doc.log||[]).forEach(function(e){if(e.k!=='death'||!mapPass(e)||(mapS.upto&&e.t>mapS.ph))return;var kp=mapKillerAt(PM[e.a],e.t);if(!kp)return;var x=mpx(kp[0]),y=mpy(kp[1]),pt=PM[e.a],c=pt&&TEAMS[pt.team]?TEAMS[pt.team].col:'#ddd';ctx.lineWidth=3*K;ctx.strokeStyle='rgba(0,0,0,.9)';ctx.beginPath();ctx.arc(x,y,7*K,0,6.3);ctx.fillStyle='#fff';ctx.fill();ctx.stroke();ctx.beginPath();ctx.arc(x,y,4.5*K,0,6.3);ctx.fillStyle=c;ctx.fill()})});
-  if(mapS.dot.mark)sel.forEach(function(m){(m.doc.log||[]).forEach(function(e){if(e.k!=='death'||!mapPass(e)||(mapS.upto&&e.t>mapS.ph)||e.x==null)return;var x=mpx(e.x),y=mpy(e.y),c=TEAMS[e.team]?TEAMS[e.team].col:'#ddd',q=11*K;ctx.lineCap='round';ctx.lineWidth=9*K;ctx.strokeStyle='#000';ctx.beginPath();ctx.moveTo(x-q,y-q);ctx.lineTo(x+q,y+q);ctx.moveTo(x+q,y-q);ctx.lineTo(x-q,y+q);ctx.stroke();ctx.lineWidth=5*K;ctx.strokeStyle=c;ctx.stroke()})});
+  if(mapS.dot.killer)sel.forEach(function(m){var PM={};(m.doc.players||[]).forEach(function(p){PM[p.name]=p});(m.doc.log||[]).forEach(function(e){if(e.k!=='death'||!mapPass(e)||(mapS.upto&&e.t>mapS.ph))return;var kp=mapKillerAt(PM[e.a],e.t);if(!kp)return;var x=mpx(kp[0],kp[1]),y=mpy(kp[0],kp[1]),pt=PM[e.a],c=pt&&TEAMS[pt.team]?TEAMS[pt.team].col:'#ddd';ctx.lineWidth=3*K;ctx.strokeStyle='rgba(0,0,0,.9)';ctx.beginPath();ctx.arc(x,y,7*K,0,6.3);ctx.fillStyle='#fff';ctx.fill();ctx.stroke();ctx.beginPath();ctx.arc(x,y,4.5*K,0,6.3);ctx.fillStyle=c;ctx.fill()})});
+  if(mapS.dot.mark)sel.forEach(function(m){(m.doc.log||[]).forEach(function(e){if(e.k!=='death'||!mapPass(e)||(mapS.upto&&e.t>mapS.ph)||e.x==null)return;var x=mpx(e.x,e.y),y=mpy(e.x,e.y),c=TEAMS[e.team]?TEAMS[e.team].col:'#ddd',q=11*K;ctx.lineCap='round';ctx.lineWidth=9*K;ctx.strokeStyle='#000';ctx.beginPath();ctx.moveTo(x-q,y-q);ctx.lineTo(x+q,y+q);ctx.moveTo(x+q,y-q);ctx.lineTo(x-q,y+q);ctx.stroke();ctx.lineWidth=5*K;ctx.strokeStyle=c;ctx.stroke()})});
   var RS=one&&mapS.dot.relic?relicState(one,mapS.ph):null,carry={};if(RS)[0,1].forEach(function(r){if(RS[r].st==='carried')carry[RS[r].by]=r});
   if(mapS.showPl&&one)(one.players||[]).forEach(function(p){if(hideBots&&isBot(p.name))return;var q=null;(p.pos||[]).forEach(function(s){if(s[0]<=mapS.ph)q=s});if(!q||!q[3])return;
-    var c=TEAMS[p.team]?TEAMS[p.team].col:'#888',ci=mapImg[p.cls],px=mpx(q[1]),py=mpy(q[2]),R=(ci?27:11)*K;
+    var c=TEAMS[p.team]?TEAMS[p.team].col:'#888',ci=mapImg[p.cls],px=mpx(q[1],q[2]),py=mpy(q[1],q[2]),R=(ci?27:11)*K;
     if(carry[p.name]!==undefined){var gc=TEAMS[p.team]?TEAMS[p.team].col:'#888';ctx.save();ctx.shadowColor=gc;ctx.shadowBlur=34*K;ctx.lineWidth=7*K;ctx.strokeStyle=gc;for(var g=0;g<2;g++){ctx.beginPath();ctx.arc(px,py,R+7*K,0,6.3);ctx.stroke()}ctx.lineWidth=3*K;ctx.strokeStyle='#fff';ctx.beginPath();ctx.arc(px,py,R+7*K,0,6.3);ctx.stroke();ctx.restore()}
     if(ci){ctx.beginPath();ctx.arc(px,py,R,0,6.3);ctx.fillStyle=c;ctx.fill();ctx.lineWidth=4*K;ctx.strokeStyle='#fff';ctx.stroke();ctx.drawImage(ci,px-21*K,py-21*K,42*K,42*K)}
     else{ctx.beginPath();ctx.arc(px,py,R,0,6.3);ctx.fillStyle=c;ctx.fill();ctx.lineWidth=3*K;ctx.strokeStyle='#fff';ctx.stroke()}
     ctx.font='700 '+(20*K)+'px sans-serif';ctx.textAlign='left';ctx.lineWidth=4*K;ctx.strokeStyle='rgba(0,0,0,.85)';var lx=px+R+5*K;ctx.strokeText(p.name,lx,py+6*K);ctx.fillStyle='#fff';ctx.fillText(p.name,lx,py+6*K)});
   mapRelics(ctx,one,K);
   mapZApply();
-  if(mapS.focus){var f=mapS.focus,x=mpx(f.x),y=mpy(f.y);ctx.lineWidth=5*K;ctx.strokeStyle='#fff';ctx.beginPath();ctx.arc(x,y,26*K,0,6.3);ctx.stroke();ctx.strokeStyle='#e0a63a';ctx.beginPath();ctx.arc(x,y,34*K,0,6.3);ctx.stroke()}
+  if(mapS.focus){var f=mapS.focus,x=mpx(f.x,f.y),y=mpy(f.x,f.y);ctx.lineWidth=5*K;ctx.strokeStyle='#fff';ctx.beginPath();ctx.arc(x,y,26*K,0,6.3);ctx.stroke();ctx.strokeStyle='#e0a63a';ctx.beginPath();ctx.arc(x,y,34*K,0,6.3);ctx.stroke()}
 }
 var MAPK={kill:'Kill',mob:'Mob kill',boss:'Boss kill',relic:'Relic',cp:'Control point'};
 function mapText(e){
@@ -2926,8 +2952,7 @@ function mapBody(mid){
     (ui.dots.length?'<div class="mchk"><b class="note" style="margin:0">Show on this map</b>'+ui.dots.map(function(k){return '<label class="chk"><input type="checkbox" data-mapdot="'+k+'"'+(mapS.dot[k]?' checked':'')+'> <span style="display:inline-block;width:11px;height:11px;border-radius:50%;background:'+MAPDOT[k][1]+';border:1px solid #000;vertical-align:-1px"></span> '+MAPDOT[k][0]+'</label>'}).join('')+'<span class="note" style="margin:0">'+(full&&ui.cp?'The platform icon shows the owner at the playhead.':'')+'</span></div>':'')+
     (full&&mapS.mode!=='kill'?'<div class="mchk">'+Object.keys(MAPK).map(function(k){return '<label class="chk"><input type="checkbox" data-maptype="'+k+'"'+(mapS.types[k]?' checked':'')+'> '+MAPK[k]+'</label>'}).join('')+'<span class="note" style="margin:0">Types filter the time table.</span></div>':'')+'</div>';
   h+='<div class="'+(full?'mapgrid':'mapsolo')+'"><div class="mapwrap"><canvas id="mapCv" width="'+MAPW+'" height="'+MAPH+'" role="img" aria-label="Arena map with heat map overlay"></canvas><div class="mzoom"><button type="button" data-mapzoom="in" aria-label="Zoom in">+</button><button type="button" data-mapzoom="out" aria-label="Zoom out">&minus;</button><button type="button" class="rs" data-mapzoom="reset" aria-label="Reset zoom">1:1</button></div></div><div id="mapDyn" class="mapside"></div></div>'+mapLegend()+'<div id="mapWide"></div>';
-  if(!full)h+='<p class="note">Combined over '+all.length+' ledger match'+(all.length===1?'':'es')+(mapScope?' in this event':'')+'. Open a match for its own event time table and control point owners.</p>'+(mapScope?'':'<details class="panel"><summary>Map calibration</summary><p class="note">The log positions are game coordinates. This maps them onto the picture: pixel = origin + coordinate &times; scale, on a '+MAPW+' by '+MAPH+' image. The control point icons are drawn at the game coordinates of the four platforms, so adjust until they sit on the stone circles. Saved in this browser.</p><div class="mctl" style="padding:0;border:0">'+
-    [['x0','X origin'],['sx','X scale'],['y0','Y origin'],['sy','Y scale']].map(function(f){return lab(f[1],'<input type="number" step="0.05" data-mapcal="'+f[0]+'" value="'+MAPC[f[0]]+'">')}).join('')+'<button class="btn ghost" type="button" data-mapcalreset="1">Reset</button></div></details>');
+  if(!full)h+='<p class="note">Combined over '+all.length+' ledger match'+(all.length===1?'':'es')+(mapScope?' in this event':'')+'. Open a match for its own event time table and control point owners.</p>';
   setTimeout(function(){mapLoad();mapUpdate()},0);
   return h;
 }
@@ -2940,7 +2965,6 @@ document.addEventListener('input',function(e){var t=e.target;if(!t||!t.id)return
   else if(t.id==='mapT1'){mapS.t1=+t.value;if(mapS.t1<mapS.t0){mapS.t0=mapS.t1;document.getElementById('mapT0').value=mapS.t0}mapSched()}
   else if(t.id==='mapPh'){mapS.ph=+t.value;mapSched()}
   else if(t.id==='mapR'){mapS.radius=+t.value;mapSched()}
-  else if(t.dataset&&t.dataset.mapcal){var v=parseFloat(t.value);if(v>0||t.dataset.mapcal==='x0'||t.dataset.mapcal==='y0'){MAPC[t.dataset.mapcal]=v;try{localStorage.setItem('arctura-mapcal4',JSON.stringify(MAPC))}catch(x){}mapSched()}}
 });
 document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-mapmode]');if(!b)return;var md=b.dataset.mapmode;mapS.mode=md;mapS.dot=mapPreset(md);mapS.showCp=!!MAPUI[md].cp;mapS.showPl=!!MAPUI[md].pl;mapS.focus=null;render()});
 document.addEventListener('change',function(e){var t=e.target;if(!t)return;
@@ -2968,7 +2992,6 @@ document.addEventListener('click',function(e){
     if(ev){mapS.focus={x:ev.x,y:ev.y};if(mapS.match!=='all'){mapS.ph=ev.t;var s=document.getElementById('mapPh');if(s)s.value=ev.t}mapUpdate();var cv=document.getElementById('mapCv');if(cv&&cv.scrollIntoView)cv.scrollIntoView({block:'nearest',behavior:'smooth'})}return}
   var tr=e.target.closest&&e.target.closest('.mtr');
   if(tr){var rc=tr.getBoundingClientRect(),T=+tr.dataset.dur||1;mapS.ph=Math.round(T*Math.max(0,Math.min(1,(e.clientX-rc.left)/rc.width)));var s2=document.getElementById('mapPh');if(s2)s2.value=mapS.ph;mapUpdate();return}
-  if(e.target.closest&&e.target.closest('[data-mapcalreset]')){MAPC.x0=701.3;MAPC.sx=3.436;MAPC.y0=799.8;MAPC.sy=3.486;try{localStorage.removeItem('arctura-mapcal4')}catch(x){}render()}
 });
 document.addEventListener('keydown',function(e){if(e.key==='Enter'){var g=e.target.closest&&e.target.closest('tr[data-mapev]');if(g)g.click()}});
 
