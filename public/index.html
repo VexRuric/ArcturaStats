@@ -240,7 +240,7 @@ function parseMatchLedger(text,fileName){
     var t=tiers[p.id]||{Easy:0,Medium:0,Hard:0};
     var tl=p.timeline,ci=tl&&tl.cols?{a:tl.cols.indexOf('pvpDmg'),b:tl.cols.indexOf('pveDmg')}:null;
     if(ci&&tl.rows){var a=[],per=Math.max(1,Math.round(BUCKET/(tl.binSec||10)));for(var i=0;i<n;i++){var sum=0;for(var j=i*per;j<(i+1)*per&&j<tl.rows.length;j++)sum+=(tl.rows[j][ci.a]||0)+(tl.rows[j][ci.b]||0);a.push(r1(sum))}if(a.some(Boolean))series[p.name]=a}
-    return{name:p.name,uid:p.uid||'',cls:p.class||'',team:p.team==null?-1:p.team,
+    return{name:p.name,cls:p.class||'',team:p.team==null?-1:p.team,
       dmg:r1(pvp+pveT),dmgP:r1(pvp),dmgM:r1(Math.max(0,pveT-boss)),dmgB:r1(boss),taken:r1(s.damageTaken),absorbed:r1((s.shieldAbsorbed||0)+(s.damageBlocked||0)+(s.blockedDamage||0)+(s.blocked||0)),mitP:r1(mp),mitM:r1(mm),mit:r1(s.damageMitigated||s.mitigated||s.mitigatedDamage||s.damageReduced||0),healRecv:r1(s.healReceived),heal:r1(s.pvpHeal),
       kills:s.kills||0,deaths:s.deaths||0,assists:s.assists||0,mobKills:s.mobKills||0,bossKills:bossK[p.id]||0,score:s.points||0,
       hits:hits,crits:s.crits||0,maxHit:0,
@@ -1859,7 +1859,7 @@ function evMergedDoc(ms,name,total){
       var pk=p.name+'|'+p.team,a=P[pk]||(P[pk]={name:p.name,cls:p.cls,team:p.team,tc:{},cc:{},co:[],rs:0,rn:0});a.tc[p.team]=(a.tc[p.team]||0)+1;if(p.cls){if(!a.cc[p.cls]){a.cc[p.cls]=0;a.co.push(p.cls)}a.cc[p.cls]++}
       /* the rating is the average of the player's match ratings, the same number the event page and the Top performer card use */
       if(!d.noDmg){a.rs+=perf(p,d).r;a.rn++}
-      Object.keys(p).forEach(function(k){if(typeof p[k]==='number'&&k!=='team'&&k!=='uid'){if(k==='maxHit')a[k]=Math.max(a[k]||0,p[k]);else a[k]=(a[k]||0)+p[k]}})})});
+      Object.keys(p).forEach(function(k){if(typeof p[k]==='number'&&k!=='team'){if(k==='maxHit')a[k]=Math.max(a[k]||0,p[k]);else a[k]=(a[k]||0)+p[k]}})})});
   var pl=Object.keys(P).map(function(n){var a=P[n];a.team=+Object.keys(a.tc).sort(function(x,y){return a.tc[y]-a.tc[x]})[0];a.cls=a.co.slice().sort(function(x,y){return a.cc[y]-a.cc[x]})[0]||a.cls;a.__cls=a.co.length>1?a.co.slice(0,2).join(' / ')+(a.co.length>2?' +'+(a.co.length-2):''):'';a.__r=a.rn?a.rs/a.rn:null;delete a.tc;delete a.cc;delete a.co;delete a.rs;delete a.rn;return a});
   var res=w[0]===w[1]?null:{winner:w[0]>w[1]?0:1,src:'log'},f=w[0]>=w[1]?[0,1]:[1,0];
   return {__ev:true,name:(name||'Event')+'  ('+teamName(f[0])+' '+w[f[0]]+' - '+w[f[1]]+' '+teamName(f[1])+')'+(total&&total>ms.length?'  ·  '+ms.length+' of '+total+' matches found':''),duration:dr,players:pl,teams:tm,result:res};
