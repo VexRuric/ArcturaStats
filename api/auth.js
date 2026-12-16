@@ -40,9 +40,9 @@ module.exports = L.handler(async (req, res) => {
     const avatar = me.avatar ? 'https://cdn.discordapp.com/avatars/' + id + '/' + me.avatar + '.png?size=64' : null;
     await L.mutate(async st => {
       st.users[id] = { name, avatar, seen: Date.now() };
-      /* ADMIN_DISCORD_IDS (server env, comma separated Discord user ids) are made admins when they log in */
+      /* ADMIN_DISCORD_IDS (server env, comma separated Discord user ids) start the admin list: used only while there is no admin, so removing an admin in the Admin screen sticks */
       const boot = String(process.env.ADMIN_DISCORD_IDS || '').split(',').map(x => x.trim()).filter(Boolean);
-      if (boot.indexOf(id) >= 0 && st.admins.indexOf(id) < 0) st.admins.push(id);
+      if (!st.admins.length && boot.indexOf(id) >= 0) st.admins.push(id);
     });
     L.setCookie(res, L.COOKIE, L.sign({ k: 'd', id, exp: Date.now() + 30 * 86400e3 }), 30 * 86400);
     return L.redirect(res, '/#players');
