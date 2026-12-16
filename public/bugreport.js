@@ -94,14 +94,18 @@
     text = text.replace(/^﻿/, '');
     var lines = text.split(/\r?\n/), n = lines.length, i;
     var R = { kind: 'game', lines: n, chars: text.length, header: {}, counts: { error: 0, warning: 0, fatal: 0, display: 0, other: 0 }, phases: [], players: {}, nets: [], metrics: { pso: 0, spends: [] }, exit: { clean: false }, guid: '', browse: [], cats: {} };
-    var recent = [], chan = {}, issues = {}, order = [], t0 = null, last = null, lastT = 0, cur = null, pend = null, ph = -1, seen = 0;
+    var recent = [], mobs = [], chan = {}, issues = {}, order = [], t0 = null, last = null, lastT = 0, cur = null, pend = null, ph = -1, seen = 0;
     function setPhase(kind, map, t, via) {
       if (cur && cur.map === map && cur.kind === kind) return;
       if (cur) cur.t1 = t;
       cur = { i: R.phases.length, kind: kind, map: map, t0: t, t1: null, via: via, errors: 0, warnings: 0 }; R.phases.push(cur); ph = cur.i;
     }
     function failState(at) {
-      return { abilities: recent.map(function (q) { return { a: q.a, who: q.who, ago: r1(at - q.t) }; }),
+      /* players: the last six. Everything else (lane mobs, camp mobs, Commanders, bosses): what each did in the last 30 s, counted, because lane mobs fire thousands of times and would bury the rest */
+      var ps = recent, by = {}, npcs = [];
+      mobs.forEach(function (q) { if (at - q.t > 30) return; var k = q.who + '|' + q.a, e = by[k]; if (!e) { e = by[k] = { a: q.a, who: q.who, n: 0, ago: 0 }; npcs.push(e); } e.n++; e.ago = r1(at - q.t); });
+      npcs.sort(function (x, y) { return x.ago - y.ago; });
+      return { abilities: ps.map(function (q) { return { a: q.a, who: q.who, ago: r1(at - q.t) }; }), npcs: npcs.slice(0, 8),
         channels: Object.keys(chan).map(function (k) { return chan[k]; }).filter(function (c) { return at - c.t <= c.len + 0.5; }).map(function (c) { return { a: c.a, ago: r1(at - c.t), len: r1(c.len) }; }) };
     }
     function kindOf(map) { return /lobby|startmenu|menu/i.test(map) ? 'lobby' : /untitled|^temp/i.test(map) ? 'transit' : 'match'; }
@@ -132,7 +136,11 @@
           var am;
           if ((am = /^\[(GA_[A-Za-z0-9_]+?)_C_(\d+)\] Channel start len=([\d.]+)/.exec(msg))) chan[am[1] + am[2]] = { a: am[1], t: sec, len: +am[3] };
           else if ((am = /^\[(GA_[A-Za-z0-9_]+?)_C_(\d+)\] Channel end/.exec(msg))) delete chan[am[1] + am[2]];
-          else if ((am = /^\[BP_Player_([A-Za-z]+?)(?:Class)?_C_\d+\] CommitAbility result=1 Ability=(GA_[A-Za-z0-9_]+?)_C_\d+/.exec(msg))) { recent.push({ t: sec, a: am[2], who: am[1] }); if (recent.length > 6) recent.shift(); }
+          else if ((am = /^\[BP_([A-Za-z0-9_]+?)_C_(?:UAID_)?[A-Za-z0-9_]*\] CommitAbility result=1 Ability=(GA_[A-Za-z0-9_]+?)_C_\d+/.exec(msg))) {
+            var pm = /^Player_([A-Za-z]+?)(?:Class)?$/.exec(am[1]);
+            (pm ? recent : mobs).push({ t: sec, a: am[2], who: pm ? pm[1] : am[1] });
+            if (pm) { if (recent.length > 6) recent.shift(); } else { while (mobs.length && sec - mobs[0].t > 30) mobs.shift(); if (mobs.length > 400) mobs.shift(); }
+          }
         }
         if (/^(=== (Handled ensure|Critical error): ===|Ensure condition failed|Assertion failed|Fatal error|Unhandled Exception|appError called)/.test(msg)) R.atFail = failState(sec);
       }
@@ -207,7 +215,9 @@
   }
 
   /* ---------- Unreal crash context (xml), ini, and Windows minidump ---------- */
-  function xmlTag(x, tag) { var m = new RegExp('<' + tag.replace(/\./g, '\\.') + '>([\\s\\S]*?)</' + tag.replace(/\./g, '\\.') + '>').exec(x); return m ? m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').trim() : ''; }
+/* the crash file encodes some text twice (&amp;apos;), so decode until nothing changes */
+  function unent(s) { for (var i = 0, p; i < 3 && p !== s; i++) { p = s; s = s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;|&#0*39;/g, "'").replace(/&amp;/g, '&'); } return s; }
+  function xmlTag(x, tag) { var m = new RegExp('<' + tag.replace(/\./g, '\\.') + '>([\\s\\S]*?)</' + tag.replace(/\./g, '\\.') + '>').exec(x); return m ? unent(m[1]).trim() : ''; }
   function frames(block) {
     var o = [];
     String(block || '').split(/\r?\n/).forEach(function (l) { var m = /^\s*(\S+)\s+0x([0-9a-fA-F]+) \+ ([0-9a-fA-F]+)/.exec(l); if (m) o.push({ mod: m[1], base: m[2], off: m[3], owner: modOwner(m[1]) }); });
@@ -413,8 +423,8 @@
       frames.forEach(function (f) { if (/^AeonVersus/i.test(f.mod)) todo.push(f); });
       todo.forEach(function (f) {
         work = work.then(function () {
-          var key = f.off; if (seen[key]) { f.sym = seen[key].name; f.raw = seen[key].raw; return; }
-          return P.lookup(parseInt(f.off, 16)).then(function (r) { if (r) { seen[key] = r; f.sym = r.name; f.raw = r.raw; n++; } }, function () { });
+          var key = f.off; if (seen[key]) { f.sym = unent(seen[key].name); f.raw = seen[key].raw; return; }
+          return P.lookup(parseInt(f.off, 16)).then(function (r) { if (r) { seen[key] = r; f.sym = unent(r.name); f.raw = r.raw; n++; } }, function () { });
         });
       });
       work = work.then(function () { c.sym = { status: same ? 'ok' : 'forced', pdb: name, pdbGuid: P.guid, exeGuid: cv.guid, msg: same ? name + ' is the PDB of the crashed AeonVersus.exe (build id ' + P.guid + ', age ' + P.age + '). Function names were added to the game frames.' : 'Names added from a PDB that does not match this build. Do not trust them.' }; });
@@ -510,7 +520,7 @@
         /* modules load on 64 KB boundaries, so the last four hex digits of the address and the offset must agree */
         if (parseInt(m[1].slice(-4), 16) !== parseInt(String(f.off).slice(-4), 16)) return;
         var at = m[3] ? m[3].split(/[\\/]/).pop() : '';
-        f.sym = m[2] + (at ? ' [' + at + ']' : '');
+        f.sym = unent(m[2]) + (at ? ' [' + at + ']' : '');
       });
     }
     o.error = o.error.replace(/\[File:[^\]]*?([^\\/\]]+)\]\s*\[Line:\s*(\d+)\]/, '[$1:$2]');
@@ -567,7 +577,8 @@
     var where = (own.length ? own : game).slice(0, 4).map(function (f) { return f.sym; });
     var name = function (a) { return a.replace(/^GA_/, ''); }, doing = [];
     (at.channels || []).forEach(function (c) { doing.push(name(c.a) + ' was still channeling (started ' + c.ago + ' s before, lasts ' + c.len + ' s).'); });
-    if (at.abilities && at.abilities.length) doing.push('Last abilities used: ' + at.abilities.slice().reverse().map(function (a) { return name(a.a) + ' (' + a.who + ', ' + a.ago + ' s before)'; }).join(', ') + '.');
+    if (at.abilities && at.abilities.length) doing.push('Last abilities used by players: ' + at.abilities.slice().reverse().map(function (a) { return name(a.a) + ' (' + a.who + ', ' + a.ago + ' s before)'; }).join(', ') + '.');
+    if (at.npcs && at.npcs.length) doing.push('Mobs, Commanders and bosses in the last 30 s, newest first: ' + at.npcs.map(function (a) { return name(a.a) + ' by ' + a.who + (a.n > 1 ? ' x ' + a.n : '') + ' (last ' + a.ago + ' s before)'; }).join(', ') + '.');
     if (log.lastMap) doing.push('Map: ' + log.lastMap + ', ' + fmtDur(log.durSec) + ' into the run.');
     var spot = where[0] || (dx.top ? dx.top.mod + ' + 0x' + dx.top.off : 'the top frame');
     var c = { confidence: 'stack', cause: '', fix: [], repro: '', doing: doing, where: where };
