@@ -94,7 +94,7 @@
     text = text.replace(/^﻿/, '');
     var lines = text.split(/\r?\n/), n = lines.length, i;
     var R = { kind: 'game', lines: n, chars: text.length, header: {}, counts: { error: 0, warning: 0, fatal: 0, display: 0, other: 0 }, phases: [], players: {}, nets: [], metrics: { pso: 0, spends: [] }, exit: { clean: false }, guid: '', browse: [], cats: {} };
-    var recent = [], mobs = [], scr = null, chan = {}, issues = {}, order = [], t0 = null, last = null, lastT = 0, cur = null, pend = null, ph = -1, seen = 0;
+    var recent = [], mobs = [], ends = [], nosrc = null, scr = null, chan = {}, issues = {}, order = [], t0 = null, last = null, lastT = 0, cur = null, pend = null, ph = -1, seen = 0;
     function setPhase(kind, map, t, via) {
       if (cur && cur.map === map && cur.kind === kind) return;
       if (cur) cur.t1 = t;
@@ -106,6 +106,9 @@
       mobs.forEach(function (q) { if (at - q.t > 30) return; var k = q.who + '|' + q.a, e = by[k]; if (!e) { e = by[k] = { a: q.a, who: q.who, n: 0, ago: 0 }; npcs.push(e); } e.n++; e.ago = r1(at - q.t); });
       npcs.sort(function (x, y) { return x.ago - y.ago; });
       return { at: r1(at), abilities: ps.map(function (q) { return { a: q.a, who: q.who, ago: r1(at - q.t) }; }), npcs: npcs.slice(0, 8), script: scr && at - scr.t <= 3 ? scr.f : [],
+        /* an ability that was ended again after it had already ended (IsActiveBeforeSuper=false), and a hit that landed with no source, in the last 3 s */
+        twice: (function () { var k = {}, o = []; ends.forEach(function (q) { if (at - q.t > 3) return; var e = k[q.id]; if (!e) { e = k[q.id] = { a: q.a, who: q.who, n: 0, t0: q.t, cancelled: false, again: false }; o.push(e); } e.n++; if (q.x) e.cancelled = true; if (!q.act) e.again = true; }); return o.filter(function (e) { return e.again; }).map(function (e) { return { a: e.a, who: e.who, n: e.n, cancelled: e.cancelled }; }); })(),
+        nosrc: nosrc && at - nosrc.t <= 3 ? { target: nosrc.target, ge: nosrc.ge, ago: r1(at - nosrc.t) } : null,
         channels: Object.keys(chan).map(function (k) { return chan[k]; }).filter(function (c) { return at - c.t <= c.len + 0.5; }).map(function (c) { return { a: c.a, ago: r1(at - c.t), len: r1(c.len) }; }) };
     }
     function kindOf(map) { return /lobby|startmenu|menu/i.test(map) ? 'lobby' : /untitled|^temp/i.test(map) ? 'transit' : 'match'; }
@@ -139,15 +142,21 @@
           var am;
           if ((am = /^\[(GA_[A-Za-z0-9_]+?)_C_(\d+)\] Channel start len=([\d.]+)/.exec(msg))) chan[am[1] + am[2]] = { a: am[1], t: sec, len: +am[3] };
           else if ((am = /^\[(GA_[A-Za-z0-9_]+?)_C_(\d+)\] Channel end/.exec(msg))) delete chan[am[1] + am[2]];
+          else if ((am = /^\[([A-Za-z0-9_]+?)_C_(?:UAID_)?[A-Za-z0-9_]*\]->\[(GA_[A-Za-z0-9_]+?)_C_(\d+)\] EndAbility: bReplicateEndAbility=\w+ bWasCancelled=(\w+) IsActiveBeforeSuper=(\w+)/.exec(msg))) { ends.push({ t: sec, who: am[1].replace(/^BP_Player_/, '').replace(/^BP_/, '').replace(/Class$/, ''), a: am[2], id: am[3], x: am[4] === 'true', act: am[5] === 'true' }); while (ends.length && sec - ends[0].t > 5) ends.shift(); }
           else if ((am = /^\[([A-Za-z0-9_]+?)_C_(?:UAID_)?[A-Za-z0-9_]*\] CommitAbility result=1 Ability=(GA_[A-Za-z0-9_]+?)_C_\d+/.exec(msg))) {
             var pm = /^BP_Player_([A-Za-z]+?)(?:Class)?$/.exec(am[1]);
             (pm ? recent : mobs).push({ t: sec, a: am[2], who: pm ? pm[1] : am[1].replace(/^BP_/, '') });
             if (pm) { if (recent.length > 6) recent.shift(); } else { while (mobs.length && sec - mobs[0].t > 30) mobs.shift(); if (mobs.length > 400) mobs.shift(); }
           }
         }
+        if (cat === 'LogAeonAbilitySystem' && (am = /\[DeterministicHit\] Candidate: .*? Source=None Target=([A-Za-z0-9_]+?)_C_\d+ Effect=(\w+?)_C\b/.exec(msg))) nosrc = { t: sec, target: am[1].replace(/^BP_/, ''), ge: am[2] };
         if (/^(=== (Handled ensure|Critical error): ===|Ensure condition failed|Assertion failed|Fatal error|Unhandled Exception|appError called)/.test(msg)) R.atFail = failState(sec);
         /* the first frame the log prints under it names the failing function even when no PDB is loaded */
-      } else if (!R.atFail.top && /^\[Callstack\] 0x[0-9a-fA-F]+ \S+!(.+?) \[/.test(msg)) R.atFail.top = /^\[Callstack\] 0x[0-9a-fA-F]+ \S+!(.+?) \[/.exec(msg)[1];
+      } else if (sec - R.atFail.at <= 2 && (am = /^\[Callstack\] 0x[0-9a-fA-F]+ \S+!(.+?) \[(.*)\]\s*$/.exec(msg))) {
+        if (!R.atFail.top) R.atFail.top = am[1];
+        /* the first frame of the game's own code, with its source file and line (folders dropped) */
+        if (!R.atFail.own && /Aeon|Modular/.test(am[2])) R.atFail.own = am[1] + ' [' + am[2].split(/[\\/]/).pop() + ']';
+      }
       last = null;
       /* header facts */
       if (cat === 'LogCsvProfiler') { var hm = /Metadata set : (\w+)="([^"]*)"/.exec(msg); if (hm && hm[1] !== 'loginid' && !R.header[hm[1]]) R.header[hm[1]] = scrub(hm[2]); }
@@ -583,6 +592,9 @@
     (at.channels || []).forEach(function (c) { doing.push(name(c.a) + ' was still channeling (started ' + c.ago + ' s before, lasts ' + c.len + ' s).'); });
     if (at.abilities && at.abilities.length) doing.push('Last abilities used by players: ' + at.abilities.slice().reverse().map(function (a) { return name(a.a) + ' (' + a.who + ', ' + a.ago + ' s before)'; }).join(', ') + '.');
     if (at.npcs && at.npcs.length) doing.push('Mobs, Commanders and bosses in the last 30 s, newest first: ' + at.npcs.map(function (a) { return name(a.a) + ' by ' + a.who + (a.n > 1 ? ' x ' + a.n : '') + ' (last ' + a.ago + ' s before)'; }).join(', ') + '.');
+    (at.twice || []).forEach(function (e) { doing.push(name(e.a) + ' on ' + e.who + ' was ended again after it had already ended (' + e.n + ' EndAbility calls' + (e.cancelled ? ', the last as a cancel' : '') + '), just before the failure.'); });
+    if (at.nosrc) doing.push('A hit from ' + at.nosrc.ge + ' landed on ' + at.nosrc.target + ' with no source (Source=None) ' + at.nosrc.ago + ' s before the failure.');
+    if (at.own) doing.push('The game code that called into the failing function: ' + at.own + '.');
     if (at.script && at.script.length) doing.push('Blueprint running at the failure (innermost first): ' + at.script.join(' < ') + '.');
     if (log.lastMap) doing.push('Map: ' + log.lastMap + ', ' + fmtDur(log.durSec) + ' into the run.');
     var spot = where[0] || (dx.top ? dx.top.mod + ' + 0x' + dx.top.off : 'the top frame');
@@ -601,7 +613,7 @@
     if (/CurrentActorInfo[^\n]*AbilitySystemComponent\.IsValid/.test(err) || game.some(function (f) { return /execMakeOutgoingGameplayEffectSpec/.test(f.sym); }) || (/execMakeOutgoingGameplayEffectSpec/.test(at.top || '') && log.durSec - at.at <= 10)) {
       var bp = ((at.script || []).map(function (q) { return /^(GA_[A-Za-z0-9_]+?)_C\./.exec(q); }).filter(Boolean)[0] || [])[1];
       return set('likely', 'A gameplay ability built a gameplay effect (MakeOutgoingGameplayEffectSpec) after the ability had lost its owner or ability system component, so the code check failed' + (/ACCESS_VIOLATION/.test(x.name + err) ? ' and the next line read a null pointer' : '') + '.' + (bp ? ' The Blueprint running was ' + bp + ', called from an animation notify.' : '') + ' The usual way to get here is an ability that was cancelled because its owner (a boss or mob) died mid-attack, while its animation was still sending notifies.',
-        ['In ' + (bp || 'the ability Blueprint named below') + ', check IsValid on the ability system component (or Is Active) before Make Outgoing Gameplay Effect Spec in the animation notify event.', 'Stop the montage and unbind its notify events in the ability\'s EndAbility, so a cancelled ability gets no more notifies.', 'Check the owner is still alive before applying the hit; a hit logged with Source=None just before the failure is the sign.'],
+        ['In ' + (bp || 'the ability Blueprint named below') + ', check IsValid on the ability system component (or Is Active) before Make Outgoing Gameplay Effect Spec in the animation notify event.', 'Stop the montage and unbind its notify events in the ability\'s EndAbility, so a cancelled ability gets no more notifies.', 'Check the owner is still alive before applying the hit; a hit logged with Source=None just before the failure is the sign.', (at.twice || []).length ? 'Make EndAbility safe to call twice (guard on IsActive or a bEnded flag) so the second call does nothing.' : 'Check that EndAbility cannot run twice for one activation.'].concat(at.own ? ['Review the caller: ' + at.own + '.'] : []),
         'Kill the mob or boss (the mid boss in this log) while it is in an attack animation that has a damage notify.');
     }
     if (info.oom || /out of memory|NO_MEMORY/i.test(err + x.name)) return set('known', 'The game ran out of memory.', ['Compare memory use on this map with the machine\'s RAM and video memory.', 'Look for actors or effects that keep spawning and are never destroyed (lane mob pools, VFX).']);
