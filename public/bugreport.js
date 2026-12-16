@@ -582,54 +582,102 @@
     return dx;
   }
 
-  /* what caused it and how to fix it: facts from the bundle, then the matching known pattern. confidence says how much to trust it:
-     'known' = the pattern names the failure, 'likely' = pattern plus what the log shows, 'stack' = only where it failed is known */
-  function explainCrash(o, dx) {
-    var st = o.stack || [], err = String(o.error || ''), x = o.exc || {}, info = o.info || {}, log = o.log || {}, at = log.atFail || {};
-    var game = st.filter(function (f) { return f.owner === 'game' && f.sym; }), own = game.filter(function (f) { return /\[(Aeon|Modular)/.test(f.sym); });
-    var where = (own.length ? own : game).slice(0, 4).map(function (f) { return f.sym; });
-    var name = function (a) { return a.replace(/^GA_/, ''); }, doing = [];
-    (at.channels || []).forEach(function (c) { doing.push(name(c.a) + ' was still channeling (started ' + c.ago + ' s before, lasts ' + c.len + ' s).'); });
-    if (at.abilities && at.abilities.length) doing.push('Last abilities used by players: ' + at.abilities.slice().reverse().map(function (a) { return name(a.a) + ' (' + a.who + ', ' + a.ago + ' s before)'; }).join(', ') + '.');
-    if (at.npcs && at.npcs.length) doing.push('Mobs, Commanders and bosses in the last 30 s, newest first: ' + at.npcs.map(function (a) { return name(a.a) + ' by ' + a.who + (a.n > 1 ? ' x ' + a.n : '') + ' (last ' + a.ago + ' s before)'; }).join(', ') + '.');
-    (at.twice || []).forEach(function (e) { doing.push(name(e.a) + ' on ' + e.who + ' was ended again after it had already ended (' + e.n + ' EndAbility calls' + (e.cancelled ? ', the last as a cancel' : '') + '), just before the failure.'); });
-    if (at.nosrc) doing.push('A hit from ' + at.nosrc.ge + ' landed on ' + at.nosrc.target + ' with no source (Source=None) ' + at.nosrc.ago + ' s before the failure.');
-    if (at.own) doing.push('The game code that called into the failing function: ' + at.own + '.');
-    if (at.script && at.script.length) doing.push('Blueprint running at the failure (innermost first): ' + at.script.join(' < ') + '.');
-    if (log.lastMap) doing.push('Map: ' + log.lastMap + ', ' + fmtDur(log.durSec) + ' into the run.');
-    var spot = where[0] || (dx.top ? dx.top.mod + ' + 0x' + dx.top.off : 'the top frame');
-    var c = { confidence: 'stack', cause: '', fix: [], repro: '', doing: doing, where: where };
-    function set(conf, cause, fix, repro) { c.confidence = conf; c.cause = cause; c.fix = fix; c.repro = repro || ''; return c; }
-    if (dx.modInStack) return set('likely', 'The UE4SS mod loader is in the failing stack. It hooks game functions, so the fault may be the mod and not the game.',
-      ['Remove UE4SS and the --ue4ss-path launch option, then repeat the same steps.', 'If it no longer fails, it is the mod: nothing to change in the game.', 'If it still fails, send the new bundle: that one is a game bug.']);
-    if (/ExclusiveCount/.test(err)) {
-      var ch = (at.channels || [])[0];
-      return set(ch ? 'likely' : 'known', 'Two abilities that are each meant to run alone (exclusive) were active at the same time.' + (ch ? ' ' + name(ch.a) + ' was still channeling when another ability was activated from input.' : ''),
-        ['Before an exclusive ability activates, cancel the running exclusive one or refuse the new one (CanActivateAbility or the activation group check), in ' + spot + '.',
+  /* Crash explanation. crashContext gathers what the files show; the rules run in order against it and the first match gives the cause.
+     facts = what the files show, nothing inferred. cause = the probable reading of them. alts = other readings the files do not rule out.
+     conf: 'known' = the pattern names the failure, 'likely' = pattern plus what the log shows, 'stack' = only where it failed is known. */
+  function crashContext(o, dx) {
+    var cx = { o: o, dx: dx, err: String(o.error || ''), x: o.exc || {}, info: o.info || {}, log: o.log || {} };
+    cx.at = cx.log.atFail || {};
+    var at = cx.at, st = o.stack || [];
+    cx.game = st.filter(function (f) { return f.owner === 'game' && f.sym; });
+    var own = cx.game.filter(function (f) { return /\[(Aeon|Modular)/.test(f.sym); });
+    cx.where = (own.length ? own : cx.game).slice(0, 4).map(function (f) { return f.sym; });
+    cx.spot = cx.where[0] || (dx.top ? dx.top.mod + ' + 0x' + dx.top.off : 'the top frame');
+    var name = cx.name = function (a) { return a.replace(/^GA_/, ''); };
+    cx.cond = (/(?:Ensure condition failed|Assertion failed):\s*(.+?)\s*\[/.exec(cx.err) || [])[1] || '';
+    cx.bp = ((at.script || []).map(function (q) { return /^(GA_[A-Za-z0-9_]+?)_C\./.exec(q); }).filter(Boolean)[0] || [])[1];
+    var f = cx.facts = [];
+    if (cx.cond) f.push('The code check that failed: ' + clip(cx.cond, 160) + '.');
+    if (cx.x.name) f.push('Exception: ' + cx.x.name + (cx.x.access ? ' ' + cx.x.access : '') + (cx.x.addr ? ' address ' + cx.x.addr : '') + '.');
+    f.push('First frame: ' + cx.spot + '.');
+    (at.twice || []).forEach(function (e) { f.push(name(e.a) + ' on ' + e.who + ' was ended again after it had already ended (' + e.n + ' EndAbility calls' + (e.cancelled ? ', the last as a cancel' : '') + ').'); });
+    if (at.nosrc) f.push('A hit from ' + at.nosrc.ge + ' landed on ' + at.nosrc.target + ' with no source (Source=None) ' + at.nosrc.ago + ' s before the failure.');
+    if (at.own) f.push('The game code that called into the failing function: ' + at.own + '.');
+    if (at.script && at.script.length) f.push('Blueprint running at the failure (innermost first): ' + at.script.join(' < ') + '.');
+    var d = cx.doing = [];
+    (at.channels || []).forEach(function (c) { d.push(name(c.a) + ' was still channeling (started ' + c.ago + ' s before, lasts ' + c.len + ' s).'); });
+    if (at.abilities && at.abilities.length) d.push('Last abilities used by players: ' + at.abilities.slice().reverse().map(function (a) { return name(a.a) + ' (' + a.who + ', ' + a.ago + ' s before)'; }).join(', ') + '.');
+    if (at.npcs && at.npcs.length) d.push('Mobs, Commanders and bosses in the last 30 s, newest first: ' + at.npcs.map(function (a) { return name(a.a) + ' by ' + a.who + (a.n > 1 ? ' x ' + a.n : '') + ' (last ' + a.ago + ' s before)'; }).join(', ') + '.');
+    if (cx.log.lastMap) d.push('Map: ' + cx.log.lastMap + ', ' + fmtDur(cx.log.durSec) + ' into the run.');
+    return cx;
+  }
+  var CRASH_RULES = [
+    { id: 'mod', test: function (cx) {
+      if (!cx.dx.modInStack) return null;
+      return { conf: 'likely', cause: 'The UE4SS mod loader is in the failing stack. It hooks game functions, so the fault may be the mod and not the game.',
+        fix: ['Remove UE4SS and the --ue4ss-path launch option, then repeat the same steps.', 'If it no longer fails, it is the mod: nothing to change in the game.', 'If it still fails, send the new bundle: that one is a game bug.'],
+        alts: ['The game fails on its own and the mod only happens to be on the stack.'] };
+    } },
+    { id: 'exclusive', test: function (cx) {
+      if (!/ExclusiveCount/.test(cx.err)) return null;
+      var ch = (cx.at.channels || [])[0], n = cx.name;
+      return { conf: ch ? 'likely' : 'known', cause: 'Two abilities that are each meant to run alone (exclusive) were active at the same time.' + (ch ? ' ' + n(ch.a) + ' was still channeling when another ability was activated from input.' : ''),
+        fix: ['Before an exclusive ability activates, cancel the running exclusive one or refuse the new one (CanActivateAbility or the activation group check), in ' + cx.spot + '.',
           'Make sure a new input cancels channels (Water, Food, Bandage) before the next ability starts.',
           'Check that an ability restarted from its own EndAbility is removed from the exclusive count before it is added again.'],
-        ch ? 'Start ' + name(ch.a) + ' and press another ability while it is still channeling.' : 'Press a second ability while the first is still running.');
+        repro: ch ? 'Start ' + n(ch.a) + ' and press another ability while it is still channeling.' : 'Press a second ability while the first is still running.',
+        alts: ch ? [] : ['No channel was running in the log, so the overlap may come from two instant abilities or a restart inside EndAbility.'] };
+    } },
+    { id: 'ability-context', test: function (cx) {
+      var at = cx.at, av = /ACCESS_VIOLATION/.test(cx.x.name + cx.err);
+      if (!(/CurrentActorInfo[^\n]*AbilitySystemComponent\.IsValid/.test(cx.err) || cx.game.some(function (f) { return /execMakeOutgoingGameplayEffectSpec/.test(f.sym); }) || (/execMakeOutgoingGameplayEffectSpec/.test(at.top || '') && cx.log.durSec - at.at <= 10))) return null;
+      return { conf: 'likely', cause: 'A gameplay ability built a gameplay effect (MakeOutgoingGameplayEffectSpec) after the ability had lost its owner or ability system component, so the code check failed' + (av ? ' and the next line read a null pointer' : '') + '.' + (cx.bp ? ' The Blueprint running was ' + cx.bp + ', called from an animation notify.' : '') + ' The usual way to get here is an ability that was cancelled because its owner (a boss or mob) died mid-attack, while its animation was still sending notifies.',
+        fix: ['In ' + (cx.bp || 'the ability Blueprint named below') + ', check IsValid on the ability system component (or Is Active) before Make Outgoing Gameplay Effect Spec in the animation notify event.', 'Stop the montage and unbind its notify events in the ability\'s EndAbility, so a cancelled ability gets no more notifies.', 'Check the owner is still alive before applying the hit; a hit logged with Source=None just before the failure is the sign.', (at.twice || []).length ? 'Make EndAbility safe to call twice (guard on IsActive or a bEnded flag) so the second call does nothing.' : 'Check that EndAbility cannot run twice for one activation.'].concat(at.own ? ['Review the caller: ' + at.own + '.'] : []),
+        repro: 'Kill the mob or boss (the mid boss in this log) while it is in an attack animation that has a damage notify.',
+        alts: ['The owner was removed some way other than dying (despawn, pooled mob reset, level streaming), so killing it would not reproduce this.'].concat(av ? ['The ensure and the null read are two separate faults in the same function; the dump alone cannot tie them together.'] : []) };
+    } },
+    { id: 'oom', test: function (cx) {
+      if (!(cx.info.oom || /out of memory|NO_MEMORY/i.test(cx.err + cx.x.name))) return null;
+      return { conf: 'known', cause: 'The game ran out of memory.', fix: ['Compare memory use on this map with the machine\'s RAM and video memory.', 'Look for actors or effects that keep spawning and are never destroyed (lane mob pools, VFX).'] };
+    } },
+    { id: 'stack-overflow', test: function (cx) {
+      if (!/STACK_OVERFLOW/.test(cx.x.name + cx.err)) return null;
+      return { conf: 'known', cause: 'A function called itself until the stack ran out.', fix: ['Find the repeating frames in the stack and break the loop, starting at ' + cx.spot + '.'] };
+    } },
+    { id: 'gpu', test: function (cx) {
+      if (!/DXGI_ERROR|D3D.*(removed|hung|reset)|GPU ?Crash|Device ?(Removed|Lost|Hung)/i.test(cx.err)) return null;
+      return { conf: 'known', cause: 'The graphics device stopped responding or was removed.', fix: ['Update the graphics driver and repeat.', 'Run with -d3ddebug -gpucrashdebugging to find the draw call that hung.'], alts: ['A driver or hardware fault on this machine, not the game: check whether it repeats on another machine.'] };
+    } },
+    { id: 'array', test: function (cx) {
+      if (!/Array index out of bounds/i.test(cx.err)) return null;
+      return { conf: 'known', cause: 'Code read past the end of an array.', fix: ['Check the index against the array length (IsValidIndex) in ' + cx.spot + '.'] };
+    } },
+    { id: 'access', test: function (cx) {
+      if (!/ACCESS_VIOLATION/.test(cx.x.name + cx.err)) return null;
+      var a = cx.x.addr || '', bad = /^0x0{0,12}[0-9a-f]{1,4}$/i.test(a) ? 'a null pointer' : /^0xf+$/i.test(a) ? 'a pointer holding the "invalid" value -1' : 'memory it does not own, often an object that was already destroyed';
+      return { conf: cx.where.length ? 'likely' : 'stack', cause: 'The code used ' + bad + '.', fix: ['Open ' + cx.spot + ' and check every pointer it uses is valid (IsValid) before use.', cx.where.length ? 'Make sure object references held across frames are UPROPERTY or weak pointers.' : 'Load the AeonVersus.pdb of this exact build to get function names first.'],
+        alts: ['The pointer was valid when stored and the object was destroyed since (a stale reference).', 'The bad value comes from the caller further down the stack, not from the first frame.'] };
+    } },
+    { id: 'ensure', test: function (cx) {
+      if (cx.o.type !== 'Ensure' && cx.o.type !== 'Assertion') return null;
+      var cond = cx.cond || cx.err;
+      return { conf: 'stack', cause: 'The code check "' + clip(cond, 120) + '" was false. No known pattern for it yet, so why it was false is not established.', fix: ['Open ' + cx.spot + ' and find what can make "' + clip(cond, 80) + '" false.', 'Use "What the game was doing" below to reproduce it.'] };
+    } },
+    { id: 'stall', test: function (cx) {
+      if (cx.o.type !== 'Stall') return null;
+      return { conf: 'stack', cause: 'A thread stopped responding for too long.', fix: ['Look at what ' + cx.spot + ' waits on: a long loop, a blocking load or a lock.'] };
+    } },
+    { id: 'unknown', test: function (cx) {
+      return { conf: 'stack', cause: 'No known pattern matches this failure. Only the place it failed is known.', fix: ['Open ' + cx.spot + '.', 'Add the matching PDB and the crash log if they are missing, then run the report again.'] };
+    } }
+  ];
+  function explainCrash(o, dx) {
+    var cx = crashContext(o, dx), c = { confidence: 'stack', cause: '', fix: [], repro: '', doing: cx.doing, where: cx.where, facts: cx.facts, alts: [], rule: '' };
+    for (var i = 0; i < CRASH_RULES.length; i++) {
+      var h = CRASH_RULES[i].test(cx);
+      if (h) { c.rule = CRASH_RULES[i].id; c.confidence = h.conf; c.cause = h.cause; c.fix = h.fix; c.repro = h.repro || ''; c.alts = h.alts || []; break; }
     }
-    if (/CurrentActorInfo[^\n]*AbilitySystemComponent\.IsValid/.test(err) || game.some(function (f) { return /execMakeOutgoingGameplayEffectSpec/.test(f.sym); }) || (/execMakeOutgoingGameplayEffectSpec/.test(at.top || '') && log.durSec - at.at <= 10)) {
-      var bp = ((at.script || []).map(function (q) { return /^(GA_[A-Za-z0-9_]+?)_C\./.exec(q); }).filter(Boolean)[0] || [])[1];
-      return set('likely', 'A gameplay ability built a gameplay effect (MakeOutgoingGameplayEffectSpec) after the ability had lost its owner or ability system component, so the code check failed' + (/ACCESS_VIOLATION/.test(x.name + err) ? ' and the next line read a null pointer' : '') + '.' + (bp ? ' The Blueprint running was ' + bp + ', called from an animation notify.' : '') + ' The usual way to get here is an ability that was cancelled because its owner (a boss or mob) died mid-attack, while its animation was still sending notifies.',
-        ['In ' + (bp || 'the ability Blueprint named below') + ', check IsValid on the ability system component (or Is Active) before Make Outgoing Gameplay Effect Spec in the animation notify event.', 'Stop the montage and unbind its notify events in the ability\'s EndAbility, so a cancelled ability gets no more notifies.', 'Check the owner is still alive before applying the hit; a hit logged with Source=None just before the failure is the sign.', (at.twice || []).length ? 'Make EndAbility safe to call twice (guard on IsActive or a bEnded flag) so the second call does nothing.' : 'Check that EndAbility cannot run twice for one activation.'].concat(at.own ? ['Review the caller: ' + at.own + '.'] : []),
-        'Kill the mob or boss (the mid boss in this log) while it is in an attack animation that has a damage notify.');
-    }
-    if (info.oom || /out of memory|NO_MEMORY/i.test(err + x.name)) return set('known', 'The game ran out of memory.', ['Compare memory use on this map with the machine\'s RAM and video memory.', 'Look for actors or effects that keep spawning and are never destroyed (lane mob pools, VFX).']);
-    if (/STACK_OVERFLOW/.test(x.name + err)) return set('known', 'A function called itself until the stack ran out.', ['Find the repeating frames in the stack and break the loop, starting at ' + spot + '.']);
-    if (/DXGI_ERROR|D3D.*(removed|hung|reset)|GPU ?Crash|Device ?(Removed|Lost|Hung)/i.test(err)) return set('known', 'The graphics device stopped responding or was removed.', ['Update the graphics driver and repeat.', 'Run with -d3ddebug -gpucrashdebugging to find the draw call that hung.']);
-    if (/Array index out of bounds/i.test(err)) return set('known', 'Code read past the end of an array.', ['Check the index against the array length (IsValidIndex) in ' + spot + '.']);
-    if (/ACCESS_VIOLATION/.test(x.name + err)) {
-      var bad = /^0x0{0,12}[0-9a-f]{1,4}$/i.test(x.addr || '') ? 'a null pointer' : /^0xf+$/i.test(x.addr || '') ? 'a pointer holding the "invalid" value -1' : 'memory it does not own, often an object that was already destroyed';
-      return set(where.length ? 'likely' : 'stack', 'The code used ' + bad + '.', ['Open ' + spot + ' and check every pointer it uses is valid (IsValid) before use.', where.length ? 'Make sure object references held across frames are UPROPERTY or weak pointers.' : 'Load the AeonVersus.pdb of this exact build to get function names first.']);
-    }
-    if (o.type === 'Ensure' || o.type === 'Assertion') {
-      var cond = (/(?:Ensure condition failed|Assertion failed):\s*(.+?)\s*\[/.exec(err) || [])[1] || err;
-      return set('stack', 'The code check "' + clip(cond, 120) + '" was false. No known pattern for it yet, so why it was false is not established.', ['Open ' + spot + ' and find what can make "' + clip(cond, 80) + '" false.', 'Use "What the game was doing" below to reproduce it.']);
-    }
-    if (o.type === 'Stall') return set('stack', 'A thread stopped responding for too long.', ['Look at what ' + spot + ' waits on: a long loop, a blocking load or a lock.']);
-    return set('stack', 'No known pattern matches this failure. Only the place it failed is known.', ['Open ' + spot + '.', 'Add the matching PDB and the crash log if they are missing, then run the report again.']);
+    return c;
   }
 
   /* what a crash means, in plain words, for the finding card */

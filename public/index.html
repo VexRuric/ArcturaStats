@@ -3804,9 +3804,11 @@ var viewReports = (function () {
         if (cz) {
           var h3 = function (t) { return '<h3 style="margin:10px 0 4px;font-size:14px">' + t + '</h3>'; }, ul = function (l, tag) { return '<' + tag + ' style="margin:0;padding-left:20px">' + l.map(function (v) { return '<li style="overflow-wrap:anywhere">' + esc(v) + '</li>'; }).join('') + '</' + tag + '>'; };
           x += h3('What caused it <span class="tag ' + (cz.confidence === 'known' ? 'ok' : 'warn') + '">' + ({ known: 'Known pattern', likely: 'Likely', stack: 'Not established' }[cz.confidence] || '') + '</span>') + '<p style="margin:0">' + esc(cz.cause) + '</p>';
+          if (cz.facts && cz.facts.length) x += h3('What the files show') + ul(cz.facts, 'ul');
           x += h3('How to fix it') + ul(cz.fix, 'ol') + (cz.repro ? '<p style="margin:6px 0 0"><strong>To reproduce.</strong> ' + esc(cz.repro) + '</p>' : '');
           if (cz.where.length) x += h3('Where in the code') + ul(cz.where, 'ul');
           if (cz.doing.length) x += h3('What the game was doing') + ul(cz.doing, 'ul');
+          if (cz.alts && cz.alts.length) x += h3('Other explanations not ruled out') + ul(cz.alts, 'ul');
         }
         if (c.stack && c.stack.length) x += '<h3 style="margin:10px 0 4px;font-size:14px">Call stack, crashing thread</h3>' + bt(['#', 'Module', 'Whose', 'Offset', 'Function'], c.stack.map(function (f, i) { return '<tr><td>' + i + '</td><td>' + esc(f.mod) + '</td><td><span class="tag ' + (f.owner === 'mod' ? 'warn' : f.owner === 'game' ? 'err' : '') + '">' + esc({ game: 'Game', mod: 'Mod loader', system: 'Windows', driver: 'Driver', other: 'Other' }[f.owner] || f.owner) + '</span></td><td>+0x' + esc(f.off) + '</td><td style="white-space:normal;overflow-wrap:anywhere">' + (f.sym ? '<span title="' + esc(f.raw || '') + '">' + esc(f.sym) + '</span>' : '') + '</td></tr>'; }).join(''), 'brstack');
         if (c.sym) x += '<div class="brmeta"><span class="tag ' + (c.sym.status === 'ok' ? 'ok' : c.sym.status === 'unverified' ? 'warn' : 'err') + '">Symbols: ' + esc({ ok: 'matched', mismatch: 'wrong build', unverified: 'unchecked', forced: 'forced' }[c.sym.status] || c.sym.status) + '</span><span>' + esc(c.sym.msg) + '</span></div>';
