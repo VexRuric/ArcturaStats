@@ -330,6 +330,8 @@
         else skipped.push(it.name + ' (a settings file only: add the minidump or CrashContext.runtime-xml)');
       }
     });
+    /* the game leaves folders that hold only CrashReportClient.ini: settings, no crash in them, so they are not counted */
+    Object.keys(crashes).forEach(function (k) { var c = crashes[k]; if (c.ini && !c.log && !c.xml && !c.dmp) { skipped.push(k + ' (only a settings file, no crash data in it)'); delete crashes[k]; } });
     return { crashes: Object.keys(crashes).map(function (k) { return crashes[k]; }), games: games.map(function (g) { return { name: g.name, size: g.size, log: g.data }; }), pdb: pdb, items: items, skipped: skipped };
   }
 

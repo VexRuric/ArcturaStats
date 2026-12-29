@@ -52,4 +52,8 @@ assert(!has(c.facts, /Source=None/));
 assert.strictEqual(explain('Crash', 'Unhandled Exception: EXCEPTION_ACCESS_VIOLATION reading address 0xffffffffffffffff').rule, 'access');
 assert.strictEqual(explain('Ensure', 'Ensure condition failed: Foo != nullptr  [File:x.cpp] [Line: 1]').rule, 'ensure');
 assert.strictEqual(explain('Crash', 'Something nobody has seen').rule, 'unknown');
+/* a folder holding only the reporter's settings file is not a crash */
+const empty = BR.assemble([{ kind: 'ini', name: 'CrashReportClient.ini', path: 'UECC-Windows-TEST0002/CrashReportClient.ini', data: {} }]);
+assert.strictEqual(empty.crashes.length, 0);
+assert.strictEqual(empty.skipped.length, 1);
 console.log('crash rules: all checks passed');

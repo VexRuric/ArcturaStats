@@ -3726,10 +3726,20 @@ var viewReports = (function () {
     if (meta.length) h += '<div class="brmeta">' + meta.map(function (m) { return '<span>' + m + '</span>'; }).join('') + '</div>';
     if (f.det && f.det.length > 1) h += '<div class="brmeta"><span>Also on:</span>' + f.det.slice(1, 6).map(function (d) { return '<span>' + esc(d.k) + (d.n > 1 ? ' x ' + d.n : '') + '</span>'; }).join('') + '</div>';
     if (f.samples && f.samples.length) h += '<div class="brpre">' + f.samples.map(esc).join('\n') + (f.extra && f.extra.length ? '\n' + f.extra.map(esc).join('\n') : '') + '</div>';
-    h += '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px"><span class="note" style="margin:0">Status</span>' + ['open', 'devs', 'fixed', 'ignored'].map(function (s) { return '<button class="btn' + (s === st ? '' : ' ghost') + '" type="button" data-aop="bug:' + esc(f.key) + '|' + s + '"' + (s === st ? ' aria-pressed="true"' : '') + '>' + STL[s] + '</button>'; }).join('') + '<button class="btn ghost" type="button" data-brcopy="' + esc(f.key) + '">Copy for devs</button></div>';
-    if (rec && st !== 'open') h += '<p class="note" style="margin:6px 0 0">' + esc(STL[st]) + (rec.n ? ' by ' + esc(rec.n) : '') + ', ' + esc(new Date(rec.at).toLocaleString()) + '</p>';
-    return h + '</details>';
+    return h + statusBar(f) + '</details>';
   }
+  function statusBar(f) {
+    var rec = bugRec(f.key), st = (rec && rec.s) || 'open';
+    var h = '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px"><span class="note" style="margin:0">Status</span>' + ['open', 'devs', 'fixed', 'ignored'].map(function (s) { return '<button class="btn' + (s === st ? '' : ' ghost') + '" type="button" data-aop="bug:' + esc(f.key) + '|' + s + '"' + (s === st ? ' aria-pressed="true"' : '') + '>' + STL[s] + '</button>'; }).join('') + '<button class="btn ghost" type="button" data-brcopy="' + esc(f.key) + '">Copy for devs</button></div>';
+    if (rec && st !== 'open') h += '<p class="note" style="margin:6px 0 0">' + esc(STL[st]) + (rec.n ? ' by ' + esc(rec.n) : '') + ', ' + esc(new Date(rec.at).toLocaleString()) + '</p>';
+    return h;
+  }
+  /* a section that stays folded until asked for; the open state survives redraws */
+  function fold(key, title, body, def) {
+    var o = br.openKey[key] != null ? br.openKey[key] : def;
+    return '<details class="cdet" data-brk="' + key + '"' + (o ? ' open' : '') + '><summary><strong>' + title + '</strong></summary>' + body + '</details>';
+  }
+  function crashKey(c) { return 'cr:' + String(c.hash || c.guid || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 16); }
 
   /* the files the reader needs, what each unlocks, and how each uploaded file checks out */
   var REQL = { ok: ['Pass', 'ok'], missing: ['Missing', 'err'], partial: ['Partly', 'warn'], problem: ['Problem', 'err'], optional: ['Optional', ''], idle: ['Not needed yet', ''] };
@@ -3758,15 +3768,13 @@ var viewReports = (function () {
       (br.items.length ? '<button class="btn ghost" type="button" data-brclear="1">Clear and start over</button>' : '') + '<span class="note" role="status" style="margin:0">' + (br.err ? '<span class="err">' + esc(br.err) + '</span>' : br.items.length ? br.items.length + ' file' + (br.items.length === 1 ? '' : 's') + ' read. Drop more to add them to the same report.' : '') + '</span></div>';
     if (res && res.skipped && res.skipped.length) h += '<p class="note" style="margin:8px 0 0">Not used: ' + res.skipped.map(esc).join('; ') + '</p>';
     h += '</div>';
-    h += filesPanel(res);
-
     /* saved */
-    h += '<div class="panel"><h2 style="margin:0 0 6px">Saved reports</h2>' + (saved.length ? bt(['Report', 'Saved', 'By', 'Crashes', 'Findings', '', ''], saved.map(function (s) {
+    var savedHtml = '<div class="panel"><h2 style="margin:0 0 6px">Saved reports</h2>' + (saved.length ? bt(['Report', 'Saved', 'By', 'Crashes', 'Findings', '', ''], saved.map(function (s) {
       var d = br.docs[s.id], on = confirmKey === 'rp:' + s.id;
       return '<tr><td>' + (d ? '<strong>' + esc(d.title || s.id) + '</strong>' : '<span class="note" style="margin:0">' + esc(s.id) + '</span>') + (br.saved && br.saved.id === s.id ? ' <span class="tag ok">Open</span>' : '') + '</td><td>' + esc(new Date(s.v).toLocaleString()) + '</td><td>' + (d ? esc(d.by || '-') : '') + '</td><td>' + (d ? d.summary.crashes : '') + '</td><td>' + (d ? d.summary.findings : '') + '</td><td><button class="btn ghost" type="button" data-bropen="' + esc(s.id) + '"' + (br.docBusy === s.id ? ' disabled' : '') + '>' + (br.docBusy === s.id ? 'Opening' : 'Open') + '</button></td><td>' + (canEdit ? '<button class="btn" type="button" data-confirm="rp:' + esc(s.id) + '"' + (on ? ' style="background:var(--bad);color:#fff"' : ' style="background:transparent;color:var(--fg);border:1px solid var(--line)"') + ' aria-label="Delete report">' + (on ? 'Click again to delete' : 'Delete') + '</button>' : '') + '</td></tr>';
     }).join('')) : '<p class="note" style="margin:0">No saved reports yet. Analyze files above, then save the report to keep it.</p>') + '</div>';
 
-    if (!res) return h;
+    if (!res) return h + filesPanel(res) + savedHtml;
 
     /* verdict */
     var s = res.summary, tz = s.tz || 0;
@@ -3780,48 +3788,62 @@ var viewReports = (function () {
     if (!isSaved) h += '<label class="note" for="brTitle" style="margin:0">Title</label><input id="brTitle" type="text" maxlength="100" value="' + esc(br.title) + '" style="flex:1 1 240px;padding:8px 10px;border:1px solid var(--line);border-radius:4px;background:var(--panel);color:var(--fg);font:inherit"><button class="btn" type="button" data-brsave="1">Save report</button>';
     h += '<button class="btn ghost" type="button" data-brcopy="all">Copy for devs</button><button class="btn ghost" type="button" data-brdl="txt">Download text</button><button class="btn ghost" type="button" data-brdl="json">Download JSON</button><span class="note" role="status" style="margin:0">' + esc(br.msg) + '</span></div></div>';
 
+    /* crashes */
+    if (res.crashes && res.crashes.length) {
+      var groups = {}; res.crashes.forEach(function (c) { var k = c.hash || c.guid; (groups[k] = groups[k] || []).push(c); });
+      h += '<div class="panel"><h2 style="margin:0 0 4px">Crashes</h2><p class="note" style="margin:0 0 6px">One card per distinct crash. Read the cause and the fix; the stack and evidence are folded underneath.</p>' + Object.keys(groups).map(function (k, gi) {
+        var g = groups[k], c = g[0], inf = c.info || {}, d = c.dump, cz = c.cause, fk = 'cg:' + k;
+        var h3 = function (t) { return '<h3 style="margin:10px 0 4px;font-size:14px">' + t + '</h3>'; }, ul = function (l, tag) { return '<' + tag + ' style="margin:0;padding-left:20px">' + l.map(function (v) { return '<li style="overflow-wrap:anywhere">' + esc(v) + '</li>'; }).join('') + '</' + tag + '>'; };
+        var x = '<details class="cdet" data-brk="' + esc(fk) + '"' + ((br.openKey[fk] != null ? br.openKey[fk] : !gi) ? ' open' : '') + '><summary><span class="tag err brsev">' + esc(c.type || 'Crash') + '</span> <strong>' + esc(String(c.error || '').replace(/^Unhandled Exception: /, '')) + '</strong> <span class="note" style="margin:0">' + g.length + ' time' + (g.length === 1 ? '' : 's') + '</span></summary>';
+        if (cz) {
+          x += h3('What caused it <span class="tag ' + (cz.confidence === 'known' ? 'ok' : 'warn') + '">' + ({ known: 'Known pattern', likely: 'Likely', stack: 'Not established' }[cz.confidence] || '') + '</span>') + '<p style="margin:0">' + esc(cz.cause) + '</p>';
+          x += h3('How to fix it') + ul(cz.fix, 'ol') + (cz.repro ? '<p style="margin:6px 0 0"><strong>To reproduce.</strong> ' + esc(cz.repro) + '</p>' : '');
+          if (cz.doing.length) x += h3('What the game was doing') + ul(cz.doing, 'ul');
+        }
+        var set = [['Program', [inf.exe, inf.config].filter(Boolean).join(' ')], ['Game build', inf.build], ['Engine', inf.engine], ['Launch options', String(inf.cmd || '').trim()], ['Windows', inf.os], ['Processor', inf.cpu], ['Graphics', inf.gpu && inf.gpu + (inf.rhi && inf.rhi.driver ? ' (driver ' + inf.rhi.driver + ')' : '')], ['Memory', inf.ramGB && inf.ramGB + ' GB'], ['Ran before crashing', d && d.uptime != null && BR.fmtDur(d.uptime)]].filter(function (r) { return r[1]; });
+        if (set.length) x += h3('Settings at the crash') + bt(['Setting', 'Value'], set.map(function (r) { return '<tr><td>' + r[0] + '</td><td>' + esc(r[1]) + '</td></tr>'; }).join(''));
+        var f = res.findings.filter(function (q) { return q.key === crashKey(c); })[0];
+        if (f) x += statusBar(f);
+        var t = '';
+        if (cz) {
+          if (cz.facts && cz.facts.length) t += h3('What the files show') + ul(cz.facts, 'ul');
+          if (cz.where.length) t += h3('Where in the code') + ul(cz.where, 'ul');
+          if (cz.alts && cz.alts.length) t += h3('Other explanations not ruled out') + ul(cz.alts, 'ul');
+        }
+        if (c.stack && c.stack.length) t += '<h3 style="margin:10px 0 4px;font-size:14px">Call stack, crashing thread</h3>' + bt(['#', 'Module', 'Whose', 'Offset', 'Function'], c.stack.map(function (f, i) { return '<tr><td>' + i + '</td><td>' + esc(f.mod) + '</td><td><span class="tag ' + (f.owner === 'mod' ? 'warn' : f.owner === 'game' ? 'err' : '') + '">' + esc({ game: 'Game', mod: 'Mod loader', system: 'Windows', driver: 'Driver', other: 'Other' }[f.owner] || f.owner) + '</span></td><td>+0x' + esc(f.off) + '</td><td style="white-space:normal;overflow-wrap:anywhere">' + (f.sym ? '<span title="' + esc(f.raw || '') + '">' + esc(f.sym) + '</span>' : '') + '</td></tr>'; }).join(''), 'brstack');
+        if (c.sym) t += '<div class="brmeta"><span class="tag ' + (c.sym.status === 'ok' ? 'ok' : c.sym.status === 'unverified' ? 'warn' : 'err') + '">Symbols: ' + esc({ ok: 'matched', mismatch: 'wrong build', unverified: 'unchecked', forced: 'forced' }[c.sym.status] || c.sym.status) + '</span><span>' + esc(c.sym.msg) + '</span></div>';
+        if (d) t += '<div class="brmeta"><span>Minidump: ' + esc(d.exc && d.exc.name || '') + (d.exc && d.exc.access ? ' ' + esc(d.exc.access) + ' ' + esc(d.exc.target) : '') + '</span>' + (d.fault ? '<span>Fault in ' + esc(d.fault.mod) + ' +0x' + esc(d.fault.off) + '</span>' : '') + '<span>' + d.threads + ' threads, ' + d.mods + ' modules</span>' + (d.uptime != null ? '<span>Ran ' + BR.fmtDur(d.uptime) + ' before it crashed</span>' : '') + '</div>';
+        if (d && d.other && d.other.length) t += '<div class="brmeta"><span>Not Windows or game:</span>' + d.other.slice(0, 8).map(function (m) { return '<span>' + esc(m.n) + (m.v ? ' ' + esc(m.v) : '') + '</span>'; }).join('') + '</div>';
+        t += '<div class="brmeta"><span>Stack id ' + esc(String(k).slice(0, 10)) + '</span></div>';
+        t += '<div class="brmeta"><span>Files:</span>' + g.map(function (cc) { return '<span>' + esc(String(cc.guid).replace(/^UECC-Windows-/, '').slice(0, 8)) + ': ' + ['log', 'xml', 'dmp', 'ini'].map(function (p) { return (cc.parts && cc.parts[p] ? '' : 'no ') + p; }).join(', ') + '</span>'; }).join('') + '</div>';
+        if (c.log && c.log.issues && c.log.issues.length) t += '<h3 style="margin:10px 0 4px;font-size:14px">Last warnings and errors in the crash log</h3><div class="brpre">' + c.log.issues.slice(0, 6).map(function (i) { return esc('[' + i.level + '] ' + (i.samples[0] || i.title)); }).join('\n') + '</div>';
+        x += fold(esc(fk + ':t'), 'Call stack and evidence', t, false);
+        return x + '</details>';
+      }).join('') + '</div>';
+    }
+
     /* findings */
-    var areas = {}; res.findings.forEach(function (f) { areas[f.area] = (areas[f.area] || 0) + 1; });
-    var q = br.q.toLowerCase(), list = res.findings.filter(function (f) { return br.sevOn[f.sev] && (!br.area || f.area === br.area) && (!q || (f.title + ' ' + (f.det || []).map(function (d) { return d.k; }).join(' ') + ' ' + (f.samples || []).join(' ')).toLowerCase().indexOf(q) >= 0); });
-    h += '<div class="panel"><h2 style="margin:0 0 4px">Findings</h2><p class="note" style="margin:0">Each distinct log problem once, with how often it happened, what it breaks, and what the match data says about it. Low and info are hidden until you tick them.</p><div class="brflt">' + SEV.map(function (k) { return '<label class="chk"><input type="checkbox" data-brsev="' + k + '"' + (br.sevOn[k] ? ' checked' : '') + '> ' + SEVL[k] + ' (' + (s.sev[k] || 0) + ')</label>'; }).join('') +
+    var rest = res.findings.filter(function (f) { return f.area !== 'crash' || !(res.crashes || []).length; });
+    var areas = {}; rest.forEach(function (f) { areas[f.area] = (areas[f.area] || 0) + 1; });
+    var q = br.q.toLowerCase(), list = rest.filter(function (f) { return br.sevOn[f.sev] && (!br.area || f.area === br.area) && (!q || (f.title + ' ' + (f.det || []).map(function (d) { return d.k; }).join(' ') + ' ' + (f.samples || []).join(' ')).toLowerCase().indexOf(q) >= 0); });
+    if (rest.length || !(res.crashes || []).length) {
+    h += '<div class="panel"><h2 style="margin:0 0 4px">Findings</h2><p class="note" style="margin:0">Each distinct log problem once, with how often it happened, what it breaks, and what the match data says about it. Low and info are hidden until you tick them.</p><div class="brflt">' + SEV.map(function (k) { return '<label class="chk"><input type="checkbox" data-brsev="' + k + '"' + (br.sevOn[k] ? ' checked' : '') + '> ' + SEVL[k] + ' (' + rest.filter(function (f) { return f.sev === k; }).length + ')</label>'; }).join('') +
       '<label class="chk">Area <select data-brarea="1"><option value="">All</option>' + Object.keys(areas).sort().map(function (a) { return '<option value="' + esc(a) + '"' + (br.area === a ? ' selected' : '') + '>' + esc(AREAL[a] || a) + ' (' + areas[a] + ')</option>'; }).join('') + '</select></label><input type="search" id="brQ" placeholder="Search findings" aria-label="Search findings" value="' + esc(br.q) + '"></div>';
     var cap = 60 + br.more * 100;
-    h += list.length ? list.slice(0, cap).map(function (f) { return findingHtml(res, f); }).join('') + (list.length > cap ? '<p style="margin:10px 0 0"><button class="btn ghost" type="button" data-brmore="1">Show more (' + (list.length - cap) + ' left)</button></p>' : '') : '<p class="note">' + (res.findings.length ? 'Nothing matches these filters.' : 'No problems found in these files.') + '</p>';
+    h += list.length ? list.slice(0, cap).map(function (f) { return findingHtml(res, f); }).join('') + (list.length > cap ? '<p style="margin:10px 0 0"><button class="btn ghost" type="button" data-brmore="1">Show more (' + (list.length - cap) + ' left)</button></p>' : '') : '<p class="note">' + (rest.length ? 'Nothing matches these filters.' : res.findings.length ? 'Nothing besides the crashes above.' : 'No problems found in these files.') + '</p>';
     h += '</div>';
+    }
 
+    h += fold('sec:files', 'Files you added and what they unlock', filesPanel(res), false);
+    var ckAt = h.length;
     /* checks */
     var ck = res.checks.slice().sort(function (a, b) { return { fail: 0, warn: 1, info: 2, pass: 3 }[a.status] - { fail: 0, warn: 1, info: 2, pass: 3 }[b.status]; }), shown = ck.filter(function (c) { return br.allChecks || c.status !== 'pass'; });
     h += '<div class="panel"><h2 style="margin:0 0 4px">Checks and cross-checks</h2><p class="note" style="margin:0 0 6px">Each file is checked against the others (crash context against minidump and log, the log against the ledgers of the matches it covers). A failure means two sources disagree.</p><label class="chk"><input type="checkbox" data-brchk="1"' + (br.allChecks ? ' checked' : '') + '> Show the ' + (ck.length - shown.length > 0 || br.allChecks ? s.checks.pass : 0) + ' checks that passed</label>' +
       (shown.length ? bt(['', 'About', 'Check', 'What was found'], shown.map(function (c) { return '<tr><td>' + stTag(c.status) + '</td><td>' + esc(c.group) + '</td><td style="min-width:150px;white-space:normal"><strong>' + esc(c.title) + '</strong></td><td style="min-width:340px;white-space:normal">' + esc(c.detail) + '</td></tr>'; }).join('')) : '<p class="note">Everything that could be checked agrees.</p>') + '</div>';
 
-    /* crashes */
-    if (res.crashes && res.crashes.length) {
-      var groups = {}; res.crashes.forEach(function (c) { var k = c.hash || c.guid; (groups[k] = groups[k] || []).push(c); });
-      h += '<div class="panel"><h2 style="margin:0 0 4px">Crashes</h2><p class="note" style="margin:0 0 6px">Grouped by stack hash: the same hash is the same crash.</p>' + Object.keys(groups).map(function (k) {
-        var g = groups[k], c = g[0], inf = c.info || {}, d = c.dump;
-        var x = '<details class="cdet" data-brk="cg:' + esc(k) + '"' + (br.openKey['cg:' + k] !== false ? ' open' : '') + '><summary><span class="tag err brsev">' + esc(c.type || 'Crash') + '</span> <strong>' + esc(String(c.error || '').replace(/^Unhandled Exception: /, '')) + '</strong> <span class="note" style="margin:0">' + g.length + ' time' + (g.length === 1 ? '' : 's') + ', stack ' + esc(String(k).slice(0, 10)) + '</span></summary>';
-        var cz = c.cause;
-        if (cz) {
-          var h3 = function (t) { return '<h3 style="margin:10px 0 4px;font-size:14px">' + t + '</h3>'; }, ul = function (l, tag) { return '<' + tag + ' style="margin:0;padding-left:20px">' + l.map(function (v) { return '<li style="overflow-wrap:anywhere">' + esc(v) + '</li>'; }).join('') + '</' + tag + '>'; };
-          x += h3('What caused it <span class="tag ' + (cz.confidence === 'known' ? 'ok' : 'warn') + '">' + ({ known: 'Known pattern', likely: 'Likely', stack: 'Not established' }[cz.confidence] || '') + '</span>') + '<p style="margin:0">' + esc(cz.cause) + '</p>';
-          if (cz.facts && cz.facts.length) x += h3('What the files show') + ul(cz.facts, 'ul');
-          x += h3('How to fix it') + ul(cz.fix, 'ol') + (cz.repro ? '<p style="margin:6px 0 0"><strong>To reproduce.</strong> ' + esc(cz.repro) + '</p>' : '');
-          if (cz.where.length) x += h3('Where in the code') + ul(cz.where, 'ul');
-          if (cz.doing.length) x += h3('What the game was doing') + ul(cz.doing, 'ul');
-          if (cz.alts && cz.alts.length) x += h3('Other explanations not ruled out') + ul(cz.alts, 'ul');
-        }
-        if (c.stack && c.stack.length) x += '<h3 style="margin:10px 0 4px;font-size:14px">Call stack, crashing thread</h3>' + bt(['#', 'Module', 'Whose', 'Offset', 'Function'], c.stack.map(function (f, i) { return '<tr><td>' + i + '</td><td>' + esc(f.mod) + '</td><td><span class="tag ' + (f.owner === 'mod' ? 'warn' : f.owner === 'game' ? 'err' : '') + '">' + esc({ game: 'Game', mod: 'Mod loader', system: 'Windows', driver: 'Driver', other: 'Other' }[f.owner] || f.owner) + '</span></td><td>+0x' + esc(f.off) + '</td><td style="white-space:normal;overflow-wrap:anywhere">' + (f.sym ? '<span title="' + esc(f.raw || '') + '">' + esc(f.sym) + '</span>' : '') + '</td></tr>'; }).join(''), 'brstack');
-        if (c.sym) x += '<div class="brmeta"><span class="tag ' + (c.sym.status === 'ok' ? 'ok' : c.sym.status === 'unverified' ? 'warn' : 'err') + '">Symbols: ' + esc({ ok: 'matched', mismatch: 'wrong build', unverified: 'unchecked', forced: 'forced' }[c.sym.status] || c.sym.status) + '</span><span>' + esc(c.sym.msg) + '</span></div>';
-        if (d) x += '<div class="brmeta"><span>Minidump: ' + esc(d.exc && d.exc.name || '') + (d.exc && d.exc.access ? ' ' + esc(d.exc.access) + ' ' + esc(d.exc.target) : '') + '</span>' + (d.fault ? '<span>Fault in ' + esc(d.fault.mod) + ' +0x' + esc(d.fault.off) + '</span>' : '') + '<span>' + d.threads + ' threads, ' + d.mods + ' modules</span>' + (d.uptime != null ? '<span>Ran ' + BR.fmtDur(d.uptime) + ' before it crashed</span>' : '') + '</div>';
-        if (d && d.other && d.other.length) x += '<div class="brmeta"><span>Not Windows or game:</span>' + d.other.slice(0, 8).map(function (m) { return '<span>' + esc(m.n) + (m.v ? ' ' + esc(m.v) : '') + '</span>'; }).join('') + '</div>';
-        if (inf.cmd) x += '<div class="brmeta"><span>Launch options:</span></div><div class="brpre">' + esc(inf.cmd.trim()) + '</div>';
-        x += '<div class="brmeta">' + [inf.exe && inf.exe + ' ' + (inf.config || ''), inf.engine && 'Engine ' + inf.engine, inf.os, inf.cpu, inf.gpu && inf.gpu + (inf.rhi && inf.rhi.driver ? ' (driver ' + inf.rhi.driver + ')' : ''), inf.ramGB && inf.ramGB + ' GB RAM'].filter(Boolean).map(function (v) { return '<span>' + esc(v) + '</span>'; }).join('') + '</div>';
-        x += '<div class="brmeta"><span>Files:</span>' + g.map(function (cc) { return '<span>' + esc(String(cc.guid).replace(/^UECC-Windows-/, '').slice(0, 8)) + ': ' + ['log', 'xml', 'dmp', 'ini'].map(function (p) { return (cc.parts && cc.parts[p] ? '' : 'no ') + p; }).join(', ') + '</span>'; }).join('') + '</div>';
-        if (c.log && c.log.issues && c.log.issues.length) x += '<h3 style="margin:10px 0 4px;font-size:14px">Last warnings and errors in the crash log</h3><div class="brpre">' + c.log.issues.slice(0, 6).map(function (i) { return esc('[' + i.level + '] ' + (i.samples[0] || i.title)); }).join('\n') + '</div>';
-        return x + '</details>';
-      }).join('') + '</div>';
-    }
-
+    var ckHtml = h.slice(ckAt); h = h.slice(0, ckAt);
+    if (ckHtml) h += fold('sec:checks', 'Checks and cross-checks (' + s.checks.fail + ' failed, ' + s.checks.warn + ' warned)', ckHtml, s.checks.fail > 0);
+    var tlAt = h.length;
     /* match timeline */
     var gm = res.game;
     if (gm && gm.phases && gm.phases.length) {
@@ -3830,6 +3852,9 @@ var viewReports = (function () {
         var l = linkBy[p.i]; return '<tr><td><strong>' + esc(phaseLabel(res, p.i)) + '</strong></td><td>' + esc(p.map) + '</td><td>' + clockAt(res, p.t0) + '</td><td>' + BR.fmtDur(p.t1 - p.t0) + '</td><td>' + num(p.errors) + '</td><td>' + num(p.warnings) + '</td><td>' + (p.kind !== 'match' ? '' : l && l.match ? '<a class="plink" href="#match-' + esc(l.match) + '">' + esc(l.title) + '</a>' : '<span class="tag warn">Not stored</span>') + '</td><td>' + (l && l.match ? 'starts +' + l.startGap + ' s, ends ' + (l.endGap >= 0 ? '-' : '+') + Math.abs(l.endGap) + ' s' : '') + '</td></tr>';
       }).join('')) + '</div>';
     }
+    var tlHtml = h.slice(tlAt); h = h.slice(0, tlAt);
+    if (tlHtml) h += fold('sec:time', 'Session timeline', tlHtml, false);
+    h += savedHtml;
     return h;
   }
 
@@ -3876,23 +3901,60 @@ var viewReports = (function () {
       Promise.all(ents.map(function (en) { return readEntry(en, out); })).then(function () { ingest(out); });
     } else ingest([].slice.call(e.dataTransfer.files || []).map(function (f) { return { file: f, path: f.name }; }));
   });
+  /* problems in saved bug reports that nobody has closed, newest report first, each once */
+  viewReports.flagged = function () {
+    var seen = {}, out = [];
+    savedList().forEach(function (s) {
+      var d = br.docs[s.id]; if (!d) return;
+      d.findings.forEach(function (f) {
+        var rec = bugRec(f.key);
+        if (seen[f.key] || (f.sev !== 'critical' && f.sev !== 'high' && f.sev !== 'medium') || (rec && (rec.s === 'fixed' || rec.s === 'ignored'))) return;
+        seen[f.key] = 1; out.push({ f: f, id: s.id, title: d.title || s.id, st: (rec && rec.s) || 'open', tag: sevTag(f.sev), rank: BR.SEV.indexOf(f.sev) });
+      });
+    });
+    return out.sort(function (a, b) { return a.rank - b.rank; });
+  };
   return viewReports;
 })();
+/* Flagged issues: everything the site has flagged, in one list per kind, with a way into the tool that shows the evidence. */
+function viewFlags(){
+  var bfSave=bfKey;bfKey='';viewAdmin('bugs');bfKey=bfSave;var bugs=lastBugs.slice();bugs.seenAgain=function(b){var rec=(adminData&&adminData.bugs||{})[b.key];return !!(rec&&rec.at&&b.ls&&b.ls.t>rec.at)};
+  var go=function(tab,label,extra){return '<button class="btn ghost" type="button" data-sub="designer|'+tab+'"'+(extra||'')+'>'+label+'</button>'};
+  var row=function(tag,title,detail,where,act){return '<tr><td style="text-align:left">'+tag+'</td><td style="text-align:left;white-space:normal;min-width:240px"><strong>'+esc(title)+'</strong><br><span class="note" style="margin:0">'+esc(detail)+'</span></td><td style="text-align:left;white-space:normal;min-width:160px">'+where+'</td><td style="text-align:right">'+act+'</td></tr>'};
+  var short=function(t){return t.length>220?t.slice(0,t.lastIndexOf(' ',220))+'…':t};
+  var panel=function(title,sub,rows,none){return '<div class="panel"><h2 style="margin:0 0 4px">'+title+' ('+rows.length+')</h2><p class="note" style="margin:0 0 8px">'+sub+'</p>'+(rows.length?plainTable(['How bad','What is wrong','Where','']  ,rows.join('')):'<p class="note" style="margin:0">'+none+'</p>')+'</div>'};
+  var crash=(viewReports.flagged?viewReports.flagged():[]).map(function(x){return row(x.tag,x.f.title,short(x.f.why||''),esc(x.title)+(x.st==='devs'?' <span class="tag warn">With devs</span>':''),go('reports','Open report',' data-bropen="'+esc(x.id)+'"'))});
+  var at={};everyMatch().forEach(function(m){at[m.id]=playedAt(m.doc)});
+  var G={},order=[];bugs.filter(function(b){return b.s==='open'||b.s==='devs'}).forEach(function(b){var g=G[b.id];if(!g){g=G[b.id]={b:b,rows:[],devs:0,again:false};order.push(g)}g.rows.push(b);if(b.s==='devs')g.devs++;if(bugs.seenAgain(b))g.again=true});
+  var rank={High:0,Medium:1,Low:2};order.sort(function(a,b){return rank[a.b.sev]-rank[b.b.sev]||b.rows.length-a.rows.length});
+  var checkRow=function(g){var m=g.rows.filter(function(b){return b.m}).sort(function(a,b){return at[b.m]-at[a.m]});
+    var where=m.slice(0,3).map(function(b){return '<a class="plink" href="#match-'+esc(b.m)+'">'+esc(b.mn)+'</a>'}).join('<br>')+(m.length>3?'<br><span class="note" style="margin:0">and '+(m.length-3)+' more</span>':m.length?'':'All matches');
+    return row('<span class="tag '+(g.b.sev==='High'?'err':g.b.sev==='Medium'?'warn':'')+'">'+g.b.sev+'</span>'+(g.again?'<br><span class="tag err">Back after fix</span>':'')+(g.devs?'<br><span class="note" style="margin:0">'+g.devs+' with devs</span>':''),g.b.check,g.b.detail,where,go('bugs','Review'))};
+  var fmt=function(g){return g.b.id.indexOf('fmt')===0};
+  var bal=[],B=dzBuilds(),last=B[B.length-1];
+  if(MB.doc===undefined)mbLoad().then(function(){render()});
+  if(last)bal=dzChecks(last,bugs).filter(function(c){return !c.low&&(c.status==='fail'||c.status==='warn')}).sort(function(a,b){return dzOrder(a)-dzOrder(b)}).map(function(c){return row('<span class="tag '+DZS[c.status][1]+'">'+DZS[c.status][0]+'</span>',c.title,c.sum,esc(c.grp),go('score','Scorecard'))});
+  return panel('Crashes and errors','From saved bug reports. Marking a problem Fixed or Ignored removes it from this list.',crash,'Nothing flagged. Drop a log or crash folder under Bug reports and save the report to see it here.')+
+    panel('Abilities and mechanics','Checks run on every stored match.',order.filter(function(g){return !fmt(g)}).map(checkRow),'No open match checks.')+
+    panel('Balance','Scorecard fails and warnings for the newest build'+(last?' ('+esc(dzBLabel(last))+')':'')+'.',bal,'Nothing failing. Checks that need more matches are not listed.')+
+    panel('Ledger format','The game changed what it writes, so some numbers on the site may be wrong or missing.',order.filter(fmt).map(checkRow),'The format has not changed.');
+}
 function viewDesigner(){
   if(!canDesign)return '<div><h1>Designer</h1></div>'+empty('Designers and admins only','These tools are for designers and admins.');
   /* three levels: the page (Designer), a group of tools, and the tools in that group. The group is worked out from the open tool. */
-  var G=dzMatches(),groups=[['balance','Balance',[['overview','Overview'],['score','Scorecard'],['graphs','Graphs'],['builds','Builds'],['balance','Skill balance'],['skills','Skills'],['mobs','Mobs']]],
-    ['bugs','Bugs',[['reports','Bug reports'],['bugs','Match checks'+(lastBugCount?' ('+lastBugCount+')':'')]]],
+  var G=dzMatches(),groups=[['bugs','Bugs',[['flags','Flagged issues'],['reports','Bug reports'],['bugs','Match checks'+(lastBugCount?' ('+lastBugCount+')':'')]]],
+    ['balance','Balance',[['overview','Overview'],['score','Scorecard'],['graphs','Graphs'],['builds','Builds'],['balance','Skill balance'],['skills','Skills'],['mobs','Mobs']]],
     ['data','Data',[['data','Data health'],['json','JSON reader']]]];
   if(canEdit)groups.push(['admin','Admin',[['handler','Match handler'],['upload','Upload'],['accounts','Accounts']]]);
   var flat=[];groups.forEach(function(g){g[2].forEach(function(t){flat.push(t[0])})});
-  var cur=flat.indexOf(subSel['designer'])>=0?subSel['designer']:'overview',grp=groups.filter(function(g){return g[2].some(function(t){return t[0]===cur})})[0];
+  var cur=flat.indexOf(subSel['designer'])>=0?subSel['designer']:'flags',grp=groups.filter(function(g){return g[2].some(function(t){return t[0]===cur})})[0];
   subSel['dzlast-'+grp[0]]=cur;
   var sn={cur:cur};
   var h='<div class="bar"><div><h1>Designer</h1><p class="sub">Balance, bug hunting and data tools'+(canEdit?', plus the admin tools for matches, uploads and accounts':'')+'. '+G.all.length+' ledger match'+(G.all.length===1?'':'es')+' available.</p></div>'+
     '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><a class="btn ghost" href="#map" style="text-decoration:none">Heat map</a></div></div>'+
     '<div class="subnav l2" role="tablist" aria-label="Designer areas">'+groups.map(function(g){var t=subSel['dzlast-'+g[0]];if(!g[2].some(function(x){return x[0]===t}))t=g[2][0][0];return '<button type="button" role="tab" data-sub="designer|'+t+'" aria-selected="'+(g===grp)+'">'+g[1]+(g[0]==='bugs'&&lastBugCount?' <span class="tag warn" style="margin-left:4px">'+lastBugCount+'</span>':'')+'</button>'}).join('')+'</div>'+
     '<div class="subnav l3" role="tablist" aria-label="'+esc(grp[1])+' tools">'+grp[2].map(function(t){return '<button type="button" role="tab" data-sub="designer|'+t[0]+'" aria-selected="'+(t[0]===cur)+'">'+t[1]+'</button>'}).join('')+'</div>';
+  if(sn.cur==='flags')return h+viewFlags();
   if(sn.cur==='reports')return h+(typeof viewReports==='function'?viewReports():empty('Loading','The bug report tools are still loading.'));
   if(sn.cur==='bugs'){var hb=viewAdmin('bugs');return h+bfBar()+(lastBugPanel||hb)}
   if(sn.cur==='data')return h+bfBar()+viewAdmin('data');
