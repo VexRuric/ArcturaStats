@@ -137,7 +137,7 @@ a.plink:hover{color:var(--accent);border-bottom-color:var(--accent)}
 th:nth-child(2),td:nth-child(2){text-align:left}
 .cvt th:nth-child(2),.cvt td:nth-child(2){text-align:right}
 .sct th,.bgt th{text-align:left}
-.mtbl th{vertical-align:bottom;font-size:13px;letter-spacing:.04em}.mtbl th button{white-space:normal;line-height:1.15;padding:8px 5px}.mtbl td{padding:7px 5px}.mtbl th:nth-child(2),.mtbl td:nth-child(2){padding-left:10px}.mtbl td:nth-child(2) .tname{display:block;font-size:11px;line-height:1.2;margin-top:1px}
+th.grp{text-align:center!important;padding:6px 5px 2px;border-bottom:1px solid var(--line);color:var(--fg)}.mtbl .gs{border-left:1px solid var(--line)}.mtbl thead tr.sub2 th{text-align:right;padding-left:0}.mtbl th{vertical-align:bottom;font-size:13px;letter-spacing:.04em}.mtbl th button{white-space:normal;line-height:1.15;padding:8px 5px}.mtbl td{padding:7px 5px}.mtbl th:nth-child(2),.mtbl td:nth-child(2){padding-left:10px}.mtbl td:nth-child(2) .tname{display:block;font-size:11px;line-height:1.2;margin-top:1px}
 .meter{display:inline-block;height:6px;border-radius:3px;background:var(--accent);vertical-align:middle;margin-left:8px}
 svg text{fill:var(--muted);font:12px var(--font-b)}
 svg .grid{stroke:var(--line);stroke-width:1}
@@ -439,12 +439,19 @@ function classAgg(){
 }
 
 /* ---- sortable table ---- */
+/* columns that share a g sit under one group heading; tip is the full meaning of a short label */
 function table(id,cols,rows,onclickKey,rowStyle){
   var st=sortState[id];
   rows=rows.slice().sort(function(a,b){var x=a[st.k],y=b[st.k];if(typeof x==='string')return st.d*x.localeCompare(y);return st.d*((x||0)-(y||0))});
-  var h='<div class="scroll"><table><thead><tr><th class="rank" scope="col"><button type="button" disabled>#</button></th>'+cols.map(function(c){
-    var s=st.k===c.k;return '<th scope="col"'+(s?' aria-sort="'+(st.d<0?'descending':'ascending')+'"':'')+'><button type="button" data-sort="'+id+':'+c.k+'">'+esc(c.l)+(s?(st.d<0?' ▾':' ▴'):'')+'</button></th>'}).join('')+'</tr></thead><tbody>';
-  rows.forEach(function(r,i){h+='<tr'+(onclickKey?' class="click" tabindex="0" data-go="'+esc(r[onclickKey])+'"':'')+(rowStyle?' style="'+rowStyle(r)+'"':'')+'><td class="rank">'+(i+1)+'</td>'+cols.map(function(c){return '<td>'+(c.f?c.f(r):esc(r[c.k]))+'</td>'}).join('')+'</tr>'});
+  var grouped=cols.some(function(c){return c.g}),gs=cols.map(function(c,i){return c.g&&(!i||cols[i-1].g!==c.g)||!c.g&&i&&cols[i-1].g?' class="gs"':''});
+  var th=function(c,i,span){var s=st.k===c.k;return '<th scope="col"'+gs[i]+span+(s?' aria-sort="'+(st.d<0?'descending':'ascending')+'"':'')+'><button type="button" data-sort="'+id+':'+c.k+'"'+(c.tip?' title="'+esc(c.tip)+'"':'')+'>'+esc(c.l)+(s?(st.d<0?' ▾':' ▴'):'')+'</button></th>'};
+  var two=grouped?' rowspan="2"':'',top='',low='';
+  cols.forEach(function(c,i){
+    if(!c.g){top+=th(c,i,two);return}
+    low+=th(c,i,'');
+    if(!i||cols[i-1].g!==c.g){var n=1;while(cols[i+n]&&cols[i+n].g===c.g)n++;top+='<th class="grp gs" scope="colgroup" colspan="'+n+'">'+esc(c.g)+'</th>'}});
+  var h='<div class="scroll"><table><thead><tr><th class="rank" scope="col"'+two+'><button type="button" disabled>#</button></th>'+top+'</tr>'+(grouped?'<tr class="sub2">'+low+'</tr>':'')+'</thead><tbody>';
+  rows.forEach(function(r,i){h+='<tr'+(onclickKey?' class="click" tabindex="0" data-go="'+esc(r[onclickKey])+'"':'')+(rowStyle?' style="'+rowStyle(r)+'"':'')+'><td class="rank">'+(i+1)+'</td>'+cols.map(function(c,ci){return '<td'+gs[ci]+'>'+(c.f?c.f(r):esc(r[c.k]))+'</td>'}).join('')+'</tr>'});
   return h+'</tbody></table></div>';
 }
 
@@ -2141,22 +2148,23 @@ function viewMatch(id){
   st+='<div class="panel mtbl">'+table('match',[
     {k:'name',l:'Player',f:function(r){return '<a class="plink" href="#player-'+slug(r.name)+'">'+esc(r.name)+'</a> <a class="note tname" href="#faction-'+r.team+'">'+esc(teamName(r.team))+'</a>'}},
     {k:'cls',l:'Class',f:function(r){return clsCell(r.cls)}},
-    {k:'rating',l:'Match rating',f:function(r){return '<strong>'+num(r.rating)+'</strong>'}},
-    {k:'score',l:'Score',f:function(r){return num(r.score)}},
-    {k:'kills',l:'K',f:function(r){return num(r.kills)}},
-    {k:'deaths',l:'D',f:function(r){return num(r.deaths)}},
-    {k:'ea',l:'Assists (est.)',f:function(r){return AN.assistMode==='none'&&!r.ea?'-':num(r.ea)}},
-    {k:'dmg',l:'Damage',f:function(r){return num(r.dmg)}},
-    {k:'dmgP',l:'To players',f:function(r){return num(r.dmgP)}},
-    {k:'dmgM',l:'To mob bots',f:function(r){return num(r.dmgM)}},
-    {k:'dmgB',l:'To boss',f:function(r){return num(r.dmgB)}},
-    {k:'taken',l:'Taken',f:function(r){return num(r.taken)}},
-    {k:'mitig',l:'Absorbed',f:function(r){return num(r.mitig)}},
-    {k:'mitP',l:'PvP hits mitigated',f:function(r){return r.mitP==null?'-':num(r.mitP)}},
-    {k:'dpm',l:'Dmg/min',f:function(r){return num(r.dpm)}},
-    {k:'hlE',l:'Healing',f:function(r){return r.hlE?num(r.hlE):'-'}},
-    {k:'ovp',l:'Overheal %',f:function(r){return r.ovp<0?'-':'<span title="'+num(ovInfo(r).over)+' wasted of '+num(r.hlE+ovInfo(r).over)+' healing power"'+(r.ovp>=40?' style="color:#d19a1f;font-weight:700"':'')+'>'+ovTxt(r.ovp)+'</span>'}}
-  ],rows,null,function(r){return TEAMS[r.team]?'--tc:'+TEAMS[r.team].col:''})+'</div>';
+    {k:'rating',l:'Rating',tip:'Match rating. 100 is typical; how it is worked out is explained below the table.',f:function(r){return '<strong>'+num(r.rating)+'</strong>'}},
+    {k:'score',l:'Score',tip:'Points this player earned',f:function(r){return num(r.score)}},
+    {k:'kills',l:'K',tip:'Kills',f:function(r){return num(r.kills)}},
+    {k:'deaths',l:'D',tip:'Deaths',f:function(r){return num(r.deaths)}},
+    {k:'ea',l:'A',tip:'Assists, estimated from who damaged the victim shortly before the kill',f:function(r){return AN.assistMode==='none'&&!r.ea?'-':num(r.ea)}},
+    {k:'dmg',g:'Damage dealt',l:'Total',tip:'All damage dealt',f:function(r){return num(r.dmg)}},
+    {k:'dmgP',g:'Damage dealt',l:'Players',tip:'Damage to players',f:function(r){return num(r.dmgP)}},
+    {k:'dmgM',g:'Damage dealt',l:'Mobs',tip:'Damage to mobs and bots, not counting the boss',f:function(r){return num(r.dmgM)}},
+    {k:'dmgB',g:'Damage dealt',l:'Boss',tip:'Damage to the boss',f:function(r){return num(r.dmgB)}},
+    {k:'dpm',g:'Damage dealt',l:'Per min',tip:'Total damage for each minute of the match',f:function(r){return num(r.dpm)}},
+    {k:'mitP',g:'Damage dealt',l:'Resisted',tip:'Damage from your hits on players that their defences took away',f:function(r){return r.mitP==null?'-':num(r.mitP)}},
+    {k:'taken',g:'Damage received',l:'Taken',tip:'Damage this player took',f:function(r){return num(r.taken)}},
+    {k:'mitig',g:'Damage received',l:'Blocked',tip:'Damage aimed at this player that shields, blocks and mitigation stopped',f:function(r){return num(r.mitig)}},
+    {k:'hlE',g:'Healing',l:'Done',tip:'Healing that restored health',f:function(r){return r.hlE?num(r.hlE):'-'}},
+    {k:'ovp',g:'Healing',l:'Overheal',tip:'Share of healing wasted on targets that were already full',f:function(r){return r.ovp<0?'-':'<span title="'+num(ovInfo(r).over)+' wasted of '+num(r.hlE+ovInfo(r).over)+' healing power"'+(r.ovp>=40?' style="color:#d19a1f;font-weight:700"':'')+'>'+ovTxt(r.ovp)+'</span>'}}
+  ],rows,null,function(r){return TEAMS[r.team]?'--tc:'+TEAMS[r.team].col:''})+
+    '<p class="note">Click a heading to sort. A: assists (estimated). Resisted: damage their defences took off your hits. Blocked: damage your own shields and blocks stopped. Overheal: healing wasted on full health.</p></div>';
   st+=objPanel(d,(d.players||[]).filter(function(p){return !(hideBots&&isBot(p.name))}));
   st+=ratingNote();
   var tabs=[['stats','Stats &amp; accolades']];if(canDesign)tabs.push(['break','Breakdown']);if(d.ledger)tabs.push(['map','Heat map']);tabs.push(['graphs','Graphs']);if(canDesign&&anaHas(d))tabs.push(['analysis','Analysis']);tabs.push(['log','Event log']);
