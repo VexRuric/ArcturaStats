@@ -234,10 +234,18 @@ function creditOne(L,AIM){
     var fired=k.committed||0,a=k.accuracy;if(fired&&!(a&&a.attempts))k.accuracy={kind:'Skillshot',attempts:fired,landed:Math.min(Object.keys(landed).length,fired)};
   });
 }
+/* per player and skill, the three commonest base hit values and how many hits there were: [[[value,count],...],total] */
+function hitValues(H){
+  var out={};if(!H||!H.cols)return out;var A=H.cols.indexOf('attacker'),S=H.cols.indexOf('skill'),B=H.cols.indexOf('base');
+  H.rows.forEach(function(r){if(!(r[B]>0)||!r[S])return;var k=r[A]+'|'+r[S],o=out[k]||(out[k]={n:0,v:{}}),v=Math.round(r[B]);o.n++;o.v[v]=(o.v[v]||0)+1});
+  Object.keys(out).forEach(function(k){var o=out[k];out[k]=[Object.keys(o.v).map(function(v){return [+v,o.v[v]]}).sort(function(a,b){return b[1]-a[1]}).slice(0,3),o.n]});
+  return out;
+}
 function parseMatchLedger(text,fileName){
   var L;if(text&&typeof text==='object')L=text;else try{L=JSON.parse(text.replace(/^﻿/,''))}catch(e){throw new Error('Not a match ledger: invalid JSON.')}
   if(!L||!Array.isArray(L.players)||L.teamPoints==null)throw new Error('Not a match ledger: no players or teamPoints.');
   creditUnnamed(L);
+  var HB=hitValues(L.hitLog);
   var BUCKET=30,r1=function(v){return Math.round((+v||0)*10)/10},TM={},tm=function(k){return TM[k]||(TM[k]={kills:0,points:0,relics:0,carrierKills:0})};
   var byId={};L.players.forEach(function(p){byId[p.id]=p});
   var ENVK='Mob or environment',skl=function(x){x=String(x||'').replace(/^Aeon\.Ability\./,'');return x==='None'?'':x};
@@ -291,7 +299,7 @@ function parseMatchLedger(text,fileName){
       regen:p.regen||null,healx:p.heal||null,
       it:(function(){var o=p.items,a=[];if(o&&typeof o==='object')Object.keys(o).forEach(function(n){var x=o[n];if(!x||typeof x!=='object'||!x.uses)return;var hh=x.health&&typeof x.health==='object'?(+x.health.pvp||0)+(+x.health.out||0):0;a.push({k:String(n).replace(/^Aeon\.Ability\./,''),u:x.uses||0,h:r1(hh),o:r1(x.overheal)})});return a.length?a:null})(),
       snap:(p.statSnapshots||[]).slice(0,60).map(function(x){return {t:Math.round(x.t||0),w:x.why||'',al:x.alive?1:0,v:x.vitals||null,pr:x.primary||null,st:x.stats||null}}),
-      skills:(p.skills||[]).filter(function(k){return k.casts||((k.pvp||{}).hits)||((k.pve||{}).hits)||((k.heal||{}).heals)}).map(function(k){function q(o){o=o||{};return {hits:o.hits||0,crits:o.crits||0,kills:o.kills||0,base:r1(o.base),pre:r1(o.preMitigation),mit:r1(o.mitigated),crit:r1(o.critBonus),res:r1(o.resolved),abs:r1(o.absorbed),hl:r1(o.healthLost),over:r1(o.overkill)}}var ac=k.accuracy,cd=k.cooldown,pc=k.placed;var hq=k.heal&&typeof k.heal==='object'&&k.heal.heals?{n:k.heal.heals||0,c:k.heal.crits||0,e:r1(k.heal.effective),o:r1(k.heal.overheal),s:r1(k.heal.selfEffective),r:r1(k.heal.resolved)}:null;return {skill:String(k.skill||'').replace(/^Aeon\.Ability\./,''),casts:k.casts||0,cm:k.committed||0,pvp:q(k.pvp),pve:q(k.pve),he:hq,acc:ac&&typeof ac==='object'?(function(t){return {k:ac.kind||'',a:t.attempts||0,l:t.landed||0}})(ac.allSteps&&typeof ac.allSteps==='object'?ac.allSteps:ac):null,nk:!ac&&k.accuracyKind==null?1:0,cd:cd&&typeof cd==='object'?{n:cd.applied||0,a:r1(cd.authoredSec),p:r1(cd.appliedSec)}:null,res:k.resource&&typeof k.resource==='object'?k.resource:null,pl:pc&&typeof pc==='object'?{n:pc.placements||0,t:pc.triggered||0}:null}}),
+      skills:(p.skills||[]).filter(function(k){return k.casts||((k.pvp||{}).hits)||((k.pve||{}).hits)||((k.heal||{}).heals)}).map(function(k){function q(o){o=o||{};return {hits:o.hits||0,crits:o.crits||0,kills:o.kills||0,base:r1(o.base),pre:r1(o.preMitigation),mit:r1(o.mitigated),crit:r1(o.critBonus),res:r1(o.resolved),abs:r1(o.absorbed),hl:r1(o.healthLost),over:r1(o.overkill)}}var ac=k.accuracy,cd=k.cooldown,pc=k.placed;var hq=k.heal&&typeof k.heal==='object'&&k.heal.heals?{n:k.heal.heals||0,c:k.heal.crits||0,e:r1(k.heal.effective),o:r1(k.heal.overheal),s:r1(k.heal.selfEffective),r:r1(k.heal.resolved)}:null;return {skill:String(k.skill||'').replace(/^Aeon\.Ability\./,''),bv:HB[p.id+'|'+k.skill]||null,casts:k.casts||0,cm:k.committed||0,pvp:q(k.pvp),pve:q(k.pve),he:hq,acc:ac&&typeof ac==='object'?(function(t){return {k:ac.kind||'',a:t.attempts||0,l:t.landed||0}})(ac.allSteps&&typeof ac.allSteps==='object'?ac.allSteps:ac):null,nk:!ac&&k.accuracyKind==null?1:0,cd:cd&&typeof cd==='object'?{n:cd.applied||0,a:r1(cd.authoredSec),p:r1(cd.appliedSec)}:null,res:k.resource&&typeof k.resource==='object'?k.resource:null,pl:pc&&typeof pc==='object'?{n:pc.placements||0,t:pc.triggered||0}:null}}),
       from:(p.damageTakenFrom||[]).filter(function(x){return x.player!=null&&byId[x.player]&&x.healthLost>0}).map(function(x){return [byId[x.player].name,Math.round(x.healthLost)]})}});
   players.forEach(function(p){if(p.carrierKills&&p.team>=0)tm(p.team).carrierKills+=p.carrierKills});
   var w=L.winningTeam,result=(w===0||w===1)?{winner:w,src:'log'}:null;
@@ -3254,23 +3262,28 @@ function dzDelta(a,b,dec,sfx){
 }
 function dzTh(l){return '<th scope="col"><button type="button" disabled>'+l+'</button></th>'}
 /* ---- Build check: every skill that is new or changed in a build, whether its data is good, and a designer's sign-off ----
-   Cooldown and cost per use come straight from the skill's settings, so a move there is a design change. Damage per hit also moves with charge, stance and level, so it is only a hint. */
-var DZV={casts:10,cd:0.05,hit:0.15,hits:20};
+   Cooldown and cost per use come straight from the skill's settings, so a move there is a design change. Damage is compared by the usual base hit, not the average, which moves with the mix of shots. */
+var DZV={casts:10,cd:0.05,hits:20,share:0.4};
 var DZV_GUARD=/Shield$/; /* protects rather than hits, so no hit or heal is expected */
-var DZV_SKIP=/^(Potion|Bandage|Food|Water|Sprint|Dodge|MultiJump|Trinket|SpendCharges)/;
+var DZV_SKIP=/^(Potion|Bandage|Food|Water|Sprint|Dodge|MultiJump|Trinket|SpendCharges)|\.Projection$/;
 function dzvBuilds(){return dzBuilds().map(function(g){var docs=g.docs.filter(function(d){return !/^MOCK/i.test(d.name||'')});return {key:g.key,docs:docs,ids:g.ids}}).filter(function(g){return g.docs.length&&g.key!=='unknown'})}
 function dzvSkills(docs){
   var A={};
   docs.forEach(function(d){(d.players||[]).forEach(function(p){if(isBot(p.name))return;var st=dzStretch(d,p.name);(p.skills||[]).forEach(function(k){if(!k.casts||DZV_SKIP.test(k.skill))return;
-    var a=A[k.skill]||(A[k.skill]={skill:k.skill,casts:0,cls:{},cdA:0,cdN:0,res:0,cm:0,base:0,bh:0,hits:0,heal:0,hr:0,att:0,kind:'',nk:false});
+    var a=A[k.skill]||(A[k.skill]={skill:k.skill,casts:0,cls:{},cdA:0,cdN:0,res:0,cm:0,bv:{},bn:0,pc:[],hits:0,heal:0,att:0,kind:'',nk:false});
     a.casts+=k.casts;
     /* players swap class mid match, so take the class they were at the time of each cast, not the one they ended on */
     var named=DZCL.filter(function(c){return skName(k.skill).indexOf(c)>=0})[0],at=((st&&st[k.skill])||[]).filter(Boolean);
     if(named||!at.length)at=[named||p.cls];at.forEach(function(c){if(c)a.cls[c]=(a.cls[c]||0)+k.casts/at.length});if(k.cd&&k.cd.n){a.cdA+=k.cd.a;a.cdN+=k.cd.n}
-    var spent=0;Object.keys(k.res||{}).forEach(function(r){spent+=k.res[r]||0});if(spent){a.res+=spent;a.cm+=k.cm||0}
-    ['pvp','pve'].forEach(function(w){var x=k[w]||{};a.hits+=x.hits||0;if(x.base&&x.hits){a.base+=x.base;a.bh+=x.hits}});
-    a.heal+=(k.he&&k.he.n)||0;a.hr+=(k.he&&k.he.r)||0;if(k.acc){a.att+=k.acc.a||0;if(k.acc.k)a.kind=k.acc.k}if(k.nk)a.nk=true})})});
-  Object.keys(A).forEach(function(n){var a=A[n];a.cd=a.cdN?a.cdA/a.cdN:null;a.cost=a.cm?a.res/a.cm:null;a.per=a.bh>=DZV.hits?a.base/a.bh:null;a.hper=a.heal>=DZV.hits?a.hr/a.heal:null;a.main=Object.keys(a.cls).sort(function(x,y){return a.cls[y]-a.cls[x]})[0]||''});
+    var spent=0;Object.keys(k.res||{}).forEach(function(r){spent+=k.res[r]||0});if(spent){a.res+=spent;a.cm+=k.cm||0;if(k.cm)a.pc.push(spent/k.cm)}
+    if(k.bv){a.bn+=k.bv[1];k.bv[0].forEach(function(x){a.bv[x[0]]=(a.bv[x[0]]||0)+x[1]})}
+    ['pvp','pve'].forEach(function(w){var x=k[w]||{};a.hits+=x.hits||0;});
+    a.heal+=(k.he&&k.he.n)||0;if(k.acc){a.att+=k.acc.a||0;if(k.acc.k)a.kind=k.acc.k}if(k.nk)a.nk=true})})});
+  Object.keys(A).forEach(function(n){var a=A[n];a.cd=a.cdN?a.cdA/a.cdN:null;a.cost=a.cm?a.res/a.cm:null;
+    /* a cost that differs from player to player is not a fixed setting (Saving Grace), so it is not compared */
+    if(a.pc.length&&Math.max.apply(null,a.pc)>1.1*Math.min.apply(null,a.pc))a.cost=null;
+    var top=Object.keys(a.bv).sort(function(x,y){return a.bv[y]-a.bv[x]})[0];a.hit=a.bn>=DZV.hits&&a.bv[top]>=DZV.share*a.bn?+top:null;
+    a.main=Object.keys(a.cls).sort(function(x,y){return a.cls[y]-a.cls[x]})[0]||''});
   return A;
 }
 function dzvKey(hash,skill){var c=function(x,n){return String(x).replace(/[^A-Za-z0-9_-]/g,'-').slice(0,n)};return 'val-'+c(hash,36)+':'+c(skill,80)}
@@ -3282,7 +3295,7 @@ function dzvRows(B,i){
   for(var j=0;j<i;j++){var o=dzvSkills(B[j].docs);Object.keys(o).forEach(function(n){prev[n]=o[n]})}
   var moved=function(a,b,lim){return a!=null&&b!=null&&Math.abs(b-a)>lim*Math.max(Math.abs(a),0.01)};
   var rows=Object.keys(cur).map(function(n){var a=prev[n],b=cur[n],ch=[],why=[];
-    if(a){if(moved(a.cd,b.cd,DZV.cd))ch.push('Cooldown '+num(a.cd,1)+' to '+num(b.cd,1)+' s');if(moved(a.cost,b.cost,DZV.cd))ch.push('Cost '+num(a.cost,0)+' to '+num(b.cost,0));if(moved(a.per,b.per,DZV.hit))ch.push('Damage per hit about '+num(a.per,0)+' to '+num(b.per,0));if(moved(a.hper,b.hper,DZV.hit))ch.push('Healing per heal about '+num(a.hper,0)+' to '+num(b.hper,0))}
+    if(a){if(moved(a.cd,b.cd,DZV.cd))ch.push('Cooldown '+num(a.cd,1)+' to '+num(b.cd,1)+' s');if(moved(a.cost,b.cost,DZV.cd))ch.push('Cost '+num(a.cost,0)+' to '+num(b.cost,0));if(moved(a.hit,b.hit,DZV.cd))ch.push('Usual base hit '+num(a.hit,0)+' to '+num(b.hit,0))}
     if(b.nk&&!b.hits&&!b.heal&&b.casts>=DZV.casts)why.push('Cast '+b.casts+' times with nothing recorded and no accuracy kind');
     if(b.kind==='Skillshot'&&b.hits&&!b.att)why.push('Hits are recorded but accuracy is not');
     if(b.casts>=DZV.casts&&!b.hits&&!b.heal&&!DZV_GUARD.test(n)&&(b.kind==='Skillshot'||b.kind==='Melee'||b.kind==='Targeted'))why.push('Cast '+b.casts+' times with no hit or heal');
