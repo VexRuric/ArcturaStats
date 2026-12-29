@@ -214,10 +214,11 @@ function parseCSV(text){const rows=[];let row=[],f='',q=false;for(let i=0;i<text
 function hashText(s){let h1=0x811c9dc5,h2=5381;for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);h1^=c;h1=Math.imul(h1,16777619);h2=((h2<<5)+h2+c)|0}return 'm'+(h1>>>0).toString(16)+(h2>>>0).toString(16)+s.length.toString(16)}
 var CP_WORLD={North:[0,-150],South:[0,150],West:[-150,0],East:[150,0]};
 function posC(a){return (a||[]).map(function(q){return [Math.round(q[0]),Math.round(q[1]),Math.round(q[2]),q[3]?1:0]})}
-/* The game logs Aimed Shot damage with no skill name and records no accuracy for it. Its hits land 1 to 3 s after the cast, so they are credited back here.
+/* The game logs Aimed Shot and Leap damage with no skill name and records no accuracy for them. Hits land just after the cast (window, in seconds), so they are credited back here.
    Shots fired are the casts that paid the cost. Stops doing anything once the game records the hits itself. */
-var AIM={window:3.5,re:/(^|\.)AimedShot$/};
-function aimedShot(L){
+var UNNAMED=[{window:3.5,re:/(^|\.)AimedShot$/},{window:1.5,re:/(^|\.)Leap\.Active$/}];
+function creditUnnamed(L){UNNAMED.forEach(function(rule){creditOne(L,rule)})}
+function creditOne(L,AIM){
   var C=L.castLog,H=L.hitLog;if(!C||!C.names||!H||!H.cols)return;
   var col=function(n){return H.cols.indexOf(n)},T=col('t'),A=col('attacker'),V=col('victim'),S=col('skill'),CR=col('crit'),HL=col('healthLost'),AB=col('absorbed');
   var none=function(x){return !x||x==='None'};
@@ -236,7 +237,7 @@ function aimedShot(L){
 function parseMatchLedger(text,fileName){
   var L;if(text&&typeof text==='object')L=text;else try{L=JSON.parse(text.replace(/^﻿/,''))}catch(e){throw new Error('Not a match ledger: invalid JSON.')}
   if(!L||!Array.isArray(L.players)||L.teamPoints==null)throw new Error('Not a match ledger: no players or teamPoints.');
-  aimedShot(L);
+  creditUnnamed(L);
   var BUCKET=30,r1=function(v){return Math.round((+v||0)*10)/10},TM={},tm=function(k){return TM[k]||(TM[k]={kills:0,points:0,relics:0,carrierKills:0})};
   var byId={};L.players.forEach(function(p){byId[p.id]=p});
   var ENVK='Mob or environment',skl=function(x){x=String(x||'').replace(/^Aeon\.Ability\./,'');return x==='None'?'':x};
@@ -3255,6 +3256,7 @@ function dzTh(l){return '<th scope="col"><button type="button" disabled>'+l+'</b
 /* ---- Build check: every skill that is new or changed in a build, whether its data is good, and a designer's sign-off ----
    Cooldown and cost per use come straight from the skill's settings, so a move there is a design change. Damage per hit also moves with charge, stance and level, so it is only a hint. */
 var DZV={casts:10,cd:0.05,hit:0.15,hits:20};
+var DZV_GUARD=/Shield$/; /* protects rather than hits, so no hit or heal is expected */
 var DZV_SKIP=/^(Potion|Bandage|Food|Water|Sprint|Dodge|MultiJump|Trinket|SpendCharges)/;
 function dzvBuilds(){return dzBuilds().map(function(g){var docs=g.docs.filter(function(d){return !/^MOCK/i.test(d.name||'')});return {key:g.key,docs:docs,ids:g.ids}}).filter(function(g){return g.docs.length&&g.key!=='unknown'})}
 function dzvSkills(docs){
@@ -3281,9 +3283,9 @@ function dzvRows(B,i){
   var moved=function(a,b,lim){return a!=null&&b!=null&&Math.abs(b-a)>lim*Math.max(Math.abs(a),0.01)};
   var rows=Object.keys(cur).map(function(n){var a=prev[n],b=cur[n],ch=[],why=[];
     if(a){if(moved(a.cd,b.cd,DZV.cd))ch.push('Cooldown '+num(a.cd,1)+' to '+num(b.cd,1)+' s');if(moved(a.cost,b.cost,DZV.cd))ch.push('Cost '+num(a.cost,0)+' to '+num(b.cost,0));if(moved(a.per,b.per,DZV.hit))ch.push('Damage per hit about '+num(a.per,0)+' to '+num(b.per,0));if(moved(a.hper,b.hper,DZV.hit))ch.push('Healing per heal about '+num(a.hper,0)+' to '+num(b.hper,0))}
-    if(b.nk)why.push('No accuracy kind is set');
+    if(b.nk&&!b.hits&&!b.heal&&b.casts>=DZV.casts)why.push('Cast '+b.casts+' times with nothing recorded and no accuracy kind');
     if(b.kind==='Skillshot'&&b.hits&&!b.att)why.push('Hits are recorded but accuracy is not');
-    if(b.casts>=DZV.casts&&!b.hits&&!b.heal&&(b.kind==='Skillshot'||b.kind==='Melee'||b.kind==='Targeted'))why.push('Cast '+b.casts+' times with no hit or heal');
+    if(b.casts>=DZV.casts&&!b.hits&&!b.heal&&!DZV_GUARD.test(n)&&(b.kind==='Skillshot'||b.kind==='Melee'||b.kind==='Targeted'))why.push('Cast '+b.casts+' times with no hit or heal');
     var type=!i?'first':!a?'new':ch.length?'changed':'same';
     return {skill:n,name:n.replace(/\./g,' '),cls:b.main,casts:b.casts,type:type,ch:ch,why:why,low:b.casts<DZV.casts}});
   var gone=Object.keys(prev).filter(function(n){return !cur[n]}).map(function(n){return n.replace(/\./g,' ')}).sort();
@@ -3291,6 +3293,32 @@ function dzvRows(B,i){
 }
 function dzvState(hash,skill){var r=(adminData&&adminData.bugs||{})[dzvKey(hash,skill)];return r||null}
 function dzvOpen(hash,rows){return rows.filter(function(r){var v=dzvState(hash,r.skill);return (r.type!=='same'||r.why.length)&&!(v&&v.s==='fixed')})}
+/* Moves named in the Dec 21-28 patch notes and playtest guides, with the cooldown and cost they state: [class, guide name, name in the ledger, seconds, cost].
+   Update this list with each patch. Left out: Priest beam, Mystic Blink and the nine trap combos, whose ledger names are unknown. */
+var DZV_GUIDE={build:'804172E1',moves:[
+  ['Warrior','Stance swap',/^StanceSwap$/,1],['Warrior','Enrage',/^Enrage$/,25],['Warrior','Charge',/^ChargeWar$/,30,30],['Warrior','Intercept',/^Intercept$/,30,30],['Warrior','Crushing Blows',/^CrushingBlows$/,35],['Warrior','Battle Cry',/^BattleCry$/,25,35],['Warrior','Taunt',/^Roar$/,25,35],['Warrior','Leap',/^Leap\.Active$/,45,65],['Warrior','Guarding Leap',/^LeapGuard$/,45,65],
+  ['Warrior','Side Strike',/DodgeSideStrike/],['Warrior','Leaping Strike',/LeapingStrike/],['Warrior','Cleaving Spin',/CleavingSpin/],['Warrior','Overhead Cleave',/OverheadCleave/],['Warrior','Shield Slam',/ShieldSlam/],['Warrior','Axe Throw',/AxeThrow|WeaponThrow/],['Warrior','Shield Bash',/ShieldBash/],
+  ['Mystic','Recall (Chrono Shift)',/^ChronoShift$/,null,150],['Mystic','Vortex',/^MysticVortex$/,35,200],['Mystic','Arcane Barrier',/^ArcaneBarrier$/,32,200],['Mystic','Arcane Bomb',/^MysticArcaneBomb$/,28,200],['Mystic','Arcane Barrage',/Barrage/],['Mystic','Hop Shot',/Mystic.*HopShot/],['Mystic','Triple Shot',/TripleShot/],['Mystic','Nova Push',/Nova/],
+  ['Hunter','Fire arrow',/^(ExplosiveShot|ElementArrow\.Fire)$/,30,50],['Hunter','Ice arrow',/^ElementArrow\.Ice$/,16,35],['Hunter','Nature arrow',/^(PoisonShot|ElementArrow\.Nature)$/,15,35],['Hunter','Fire trap',/^ElementTrap\.Fire$/,30],['Hunter','Ice trap',/^ElementTrap\.Ice$/,30],['Hunter','Nature trap',/^ElementTrap\.Nature$/,30],['Hunter','Kick',/^HunterKick$/,4],
+  ['Hunter','Dodge Shot',/Hunter.*DodgeShot/],['Hunter','Perfect Dodge Shot',/Perfect/],['Hunter','Slide Shot',/SlideShot/],['Hunter','Ricochet',/Ricochet/],['Hunter','Aerial Volley',/Aerial/],['Hunter','Disengage',/RocketJump|Disengage/],
+  ['Priest','Holy Shield',/^HolyShield$/],['Priest','Holy Light',/^HolyLight$/],['Priest','Judgement',/^Judgement$/],['Priest','Greater Heal',/^GreaterHeal$/],['Priest','Faerie Fire',/^FaerieFire$/]
+]};
+/* each listed move: casts and hits seen, and any cooldown or cost that differs from what the guide says */
+function dzvGuide(docs){
+  var A=dzvSkills(docs),T={};
+  docs.forEach(function(d){(d.players||[]).forEach(function(p){if(isBot(p.name))return;(p.skills||[]).forEach(function(k){var t=T[k.skill]||(T[k.skill]={casts:0,hits:0});t.casts+=k.casts||0;t.hits+=((k.pvp||{}).hits||0)+((k.pve||{}).hits||0)})})});
+  return DZV_GUIDE.moves.map(function(m){
+    var names=Object.keys(T).filter(function(n){return m[2].test(n)}),casts=0,hits=0,diff=[];
+    names.forEach(function(n){casts+=T[n].casts;hits+=T[n].hits;var a=A[n];if(!a)return;
+      if(m[3]!=null&&a.cd!=null&&Math.abs(a.cd-m[3])>DZV.cd*m[3])diff.push('Cooldown is '+num(a.cd,1)+' s, guide says '+m[3]);
+      if(m[4]!=null&&a.cost!=null&&Math.abs(a.cost-m[4])>DZV.cd*m[4])diff.push('Cost is '+num(a.cost,0)+', guide says '+m[4])});
+    return {cls:m[0],name:m[1],casts:casts,hits:hits,seen:casts+hits>0,diff:diff}});
+}
+function dzvGuidePanel(B,i){
+  var from=B.map(function(g){return g.key}).indexOf(DZV_GUIDE.build);if(from<0||i<from)return '';
+  var G=dzvGuide(B[i].docs),bad=G.filter(function(m){return !m.seen||m.diff.length});
+  return '<div class="panel"><h2 style="margin:0 0 4px">Patch notes and guides ('+(G.length-bad.length)+' of '+G.length+' moves match)</h2><p class="note" style="margin:0 0 8px">Listed moves with no record in this build, or with a different cooldown or cost. No record can also mean the game logs the move under another name.</p>'+(bad.length?plainTable(['Class','Move','What to check'],bad.map(function(m){return '<tr><td style="text-align:left">'+clsPlain(m.cls)+'</td><td style="text-align:left"><strong>'+esc(m.name)+'</strong></td><td style="text-align:left;white-space:normal">'+(m.diff.length?m.diff.map(esc).join('<br>'):'No record. Try it in game.')+'</td></tr>'}).join('')):'<p class="note" style="margin:0">Every listed move was used and matches.</p>')+'</div>';
+}
 function viewDzValid(){
   var B=dzvBuilds();if(!B.length)return empty('No ledger matches yet','Upload Match Ledger files to check a build.');
   var i=B.map(function(g){return g.key}).indexOf(dz.vb);if(i<0)i=B.length-1;
@@ -3305,6 +3333,7 @@ function viewDzValid(){
     var what=(r.type==='new'?'<span class="tag warn">New</span>':r.type==='changed'?'<span class="tag warn">Changed</span><br>'+r.ch.map(esc).join('<br>'):r.type==='first'?'-':'<span class="note" style="margin:0">Unchanged</span>');
     var chk=r.why.length?'<span class="tag err">Problem</span><br>'+r.why.map(esc).join('<br>'):r.low?'<span class="tag">Needs more play</span>':'<span class="tag ok">Data OK</span>';
     return '<tr><td style="text-align:left">'+(r.cls?clsPlain(r.cls):'-')+'</td><td style="text-align:left"><strong>'+esc(r.name)+'</strong></td><td style="text-align:left;white-space:normal;min-width:180px">'+what+'</td><td style="text-align:left;white-space:normal;min-width:180px">'+chk+'</td><td>'+num(r.casts)+'</td><td style="text-align:right">'+(done?'<span class="tag ok" title="'+esc(v.n||'')+'">Signed off</span> '+btn(r,'open','Undo'):(devs?'<span class="tag warn">With devs</span> ':'')+btn(r,'fixed','Sign off',1)+' '+(devs?btn(r,'open','Undo'):btn(r,'devs','Send to devs')))+'</td></tr>'}).join(''))+'</div>':'<p class="note" style="margin:0">No new or changed skills and no data problems in this build.</p>')+'</div>';
+  h+=dzvGuidePanel(B,i);
   var tn=dzvTable(g),tp=dzvTable(B[i-1]);
   h+='<div class="panel"><h2 style="margin:0 0 4px">Not covered by this check</h2><p class="note" style="margin:0">A skill nobody has cast does not appear, because ledgers do not list skill names'+(tn==null?'':'. This build\'s skill table has '+tn+' rows'+(tp!=null&&tp!==tn?', '+(tn>tp?'up':'down')+' from '+tp:'')+' (the rows can include things that are not class skills)')+'. Talents, range, duration and effects are not recorded either, so check those in game.</p></div>';
   if(R.gone.length)h+='<div class="panel"><h2 style="margin:0 0 4px">Not cast in this build ('+R.gone.length+')</h2><p class="note" style="margin:0 0 6px">Used in an earlier build. Either removed, renamed, or nobody has tried it yet.</p><p style="margin:0">'+R.gone.map(esc).join(', ')+'</p></div>';
