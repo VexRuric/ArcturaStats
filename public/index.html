@@ -136,7 +136,7 @@ a.plink:hover{color:var(--accent);border-bottom-color:var(--accent)}
 .rank{color:var(--muted);width:34px}
 th:nth-child(2),td:nth-child(2){text-align:left}
 .cvt th:nth-child(2),.cvt td:nth-child(2){text-align:right}
-.sct th,.bgt th{text-align:left}
+.sct th,.bgt th{text-align:left}.dzv th:nth-child(-n+4){text-align:left}@media(max-width:600px){.chk select{max-width:68vw}.dzv thead{display:none}.dzv tr{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:10px 0;border-bottom:1px solid var(--line)}.dzv td{border:0;padding:0;min-width:0!important}.dzv td:nth-child(3),.dzv td:nth-child(4){flex-basis:100%}.dzv td:nth-child(5){color:var(--muted)}.dzv td:nth-child(5)::after{content:" casts"}.dzv td:last-child{margin-left:auto}}
 th.grp{text-align:center!important;padding:6px 5px 2px;border-bottom:1px solid var(--line);color:var(--fg)}.mtbl .gs{border-left:1px solid var(--line)}.mtbl thead tr.sub2 th{text-align:right;padding-left:0}.mtbl th{vertical-align:bottom;font-size:13px;letter-spacing:.04em}.mtbl th button{white-space:normal;line-height:1.15;padding:8px 5px}.mtbl td{padding:7px 5px}.mtbl th:nth-child(2),.mtbl td:nth-child(2){padding-left:10px}.mtbl td:nth-child(2) .tname{display:block;font-size:11px;line-height:1.2;margin-top:1px}
 .meter{display:inline-block;height:6px;border-radius:3px;background:var(--accent);vertical-align:middle;margin-left:8px}
 svg text{fill:var(--muted);font:12px var(--font-b)}
@@ -3033,7 +3033,7 @@ document.addEventListener('click',function(e){
 document.addEventListener('keydown',function(e){if(e.key==='Enter'){var g=e.target.closest&&e.target.closest('tr[data-mapev]');if(g)g.click()}});
 
 /* Designer: the balance and bug-hunting tools over many matches at once. Graphs run the same explorer as an event page, over every ledger match or a chosen set. Skills sits here too. */
-var dz={scope:'all',pick:{},ba:'',bb:'',sc:'',sf:false,su:false,more:false,sb:'',ex:{},dt:'all',sk:'',co:{},xs:true};
+var dz={vb:'',vall:false,scope:'all',pick:{},ba:'',bb:'',sc:'',sf:false,su:false,more:false,sb:'',ex:{},dt:'all',sk:'',co:{},xs:true};
 function dzMatches(allBuilds){
   var all=everyMatch().filter(function(m){return m.doc.ledger&&(allBuilds||bfOk(m))&&!(ratedOnly&&isPractice(m.doc))}).sort(function(a,b){return playedAt(b.doc)-playedAt(a.doc)});
   var sel=dz.scope==='5'?all.slice(0,5):dz.scope==='10'?all.slice(0,10):dz.scope==='pick'?all.filter(function(m){return dz.pick[m.id]}):all;
@@ -3207,6 +3207,64 @@ function dzDelta(a,b,dec,sfx){
   return f(a)+' &rarr; '+f(b)+(p==null?'':' <span style="'+(Math.abs(p)>=15?'color:#d19a1f;font-weight:700':'color:var(--muted)')+'">('+(p>0?'+':'')+num(p,0)+'%)</span>');
 }
 function dzTh(l){return '<th scope="col"><button type="button" disabled>'+l+'</button></th>'}
+/* ---- Build check: every skill that is new or changed in a build, whether its data is good, and a designer's sign-off ----
+   Cooldown and cost per use come straight from the skill's settings, so a move there is a design change. Damage per hit also moves with charge, stance and level, so it is only a hint. */
+var DZV={casts:10,cd:0.05,hit:0.15,hits:20};
+var DZV_SKIP=/^(Potion|Bandage|Food|Water|Sprint|Dodge|MultiJump|Trinket|SpendCharges)/;
+function dzvBuilds(){return dzBuilds().map(function(g){var docs=g.docs.filter(function(d){return !/^MOCK/i.test(d.name||'')});return {key:g.key,docs:docs,ids:g.ids}}).filter(function(g){return g.docs.length&&g.key!=='unknown'})}
+function dzvSkills(docs){
+  var A={};
+  docs.forEach(function(d){(d.players||[]).forEach(function(p){if(isBot(p.name))return;var st=dzStretch(d,p.name);(p.skills||[]).forEach(function(k){if(!k.casts||DZV_SKIP.test(k.skill))return;
+    var a=A[k.skill]||(A[k.skill]={skill:k.skill,casts:0,cls:{},cdA:0,cdN:0,res:0,cm:0,base:0,bh:0,hits:0,heal:0,hr:0,att:0,kind:'',nk:false});
+    a.casts+=k.casts;
+    /* players swap class mid match, so take the class they were at the time of each cast, not the one they ended on */
+    var named=DZCL.filter(function(c){return skName(k.skill).indexOf(c)>=0})[0],at=((st&&st[k.skill])||[]).filter(Boolean);
+    if(named||!at.length)at=[named||p.cls];at.forEach(function(c){if(c)a.cls[c]=(a.cls[c]||0)+k.casts/at.length});if(k.cd&&k.cd.n){a.cdA+=k.cd.a;a.cdN+=k.cd.n}
+    var spent=0;Object.keys(k.res||{}).forEach(function(r){spent+=k.res[r]||0});if(spent){a.res+=spent;a.cm+=k.cm||0}
+    ['pvp','pve'].forEach(function(w){var x=k[w]||{};a.hits+=x.hits||0;if(x.base&&x.hits){a.base+=x.base;a.bh+=x.hits}});
+    a.heal+=(k.he&&k.he.n)||0;a.hr+=(k.he&&k.he.r)||0;if(k.acc){a.att+=k.acc.a||0;if(k.acc.k)a.kind=k.acc.k}if(k.nk)a.nk=true})})});
+  Object.keys(A).forEach(function(n){var a=A[n];a.cd=a.cdN?a.cdA/a.cdN:null;a.cost=a.cm?a.res/a.cm:null;a.per=a.bh>=DZV.hits?a.base/a.bh:null;a.hper=a.heal>=DZV.hits?a.hr/a.heal:null;a.main=Object.keys(a.cls).sort(function(x,y){return a.cls[y]-a.cls[x]})[0]||''});
+  return A;
+}
+function dzvKey(hash,skill){var c=function(x,n){return String(x).replace(/[^A-Za-z0-9_-]/g,'-').slice(0,n)};return 'val-'+c(hash,36)+':'+c(skill,80)}
+/* rows in the build's skill table as the ledger reports it; no names are recorded */
+function dzvTable(g){var m=((g&&g.docs[g.docs.length-1].meta)||{}).skillsRows;return m===''||m==null?null:+m}
+/* rows for one build against the latest earlier build that used each skill */
+function dzvRows(B,i){
+  var cur=dzvSkills(B[i].docs),prev={};
+  for(var j=0;j<i;j++){var o=dzvSkills(B[j].docs);Object.keys(o).forEach(function(n){prev[n]=o[n]})}
+  var moved=function(a,b,lim){return a!=null&&b!=null&&Math.abs(b-a)>lim*Math.max(Math.abs(a),0.01)};
+  var rows=Object.keys(cur).map(function(n){var a=prev[n],b=cur[n],ch=[],why=[];
+    if(a){if(moved(a.cd,b.cd,DZV.cd))ch.push('Cooldown '+num(a.cd,1)+' to '+num(b.cd,1)+' s');if(moved(a.cost,b.cost,DZV.cd))ch.push('Cost '+num(a.cost,0)+' to '+num(b.cost,0));if(moved(a.per,b.per,DZV.hit))ch.push('Damage per hit about '+num(a.per,0)+' to '+num(b.per,0));if(moved(a.hper,b.hper,DZV.hit))ch.push('Healing per heal about '+num(a.hper,0)+' to '+num(b.hper,0))}
+    if(b.nk)why.push('No accuracy kind is set');
+    if(b.kind==='Skillshot'&&b.hits&&!b.att)why.push('Hits are recorded but accuracy is not');
+    if(b.casts>=DZV.casts&&!b.hits&&!b.heal&&(b.kind==='Skillshot'||b.kind==='Melee'||b.kind==='Targeted'))why.push('Cast '+b.casts+' times with no hit or heal');
+    var type=!i?'first':!a?'new':ch.length?'changed':'same';
+    return {skill:n,name:n.replace(/\./g,' '),cls:b.main,casts:b.casts,type:type,ch:ch,why:why,low:b.casts<DZV.casts}});
+  var gone=Object.keys(prev).filter(function(n){return !cur[n]}).map(function(n){return n.replace(/\./g,' ')}).sort();
+  return {rows:rows,gone:gone};
+}
+function dzvState(hash,skill){var r=(adminData&&adminData.bugs||{})[dzvKey(hash,skill)];return r||null}
+function dzvOpen(hash,rows){return rows.filter(function(r){var v=dzvState(hash,r.skill);return (r.type!=='same'||r.why.length)&&!(v&&v.s==='fixed')})}
+function viewDzValid(){
+  var B=dzvBuilds();if(!B.length)return empty('No ledger matches yet','Upload Match Ledger files to check a build.');
+  var i=B.map(function(g){return g.key}).indexOf(dz.vb);if(i<0)i=B.length-1;
+  var g=B[i],R=dzvRows(B,i),open=dzvOpen(g.key,R.rows),need=R.rows.filter(function(r){return r.type!=='same'||r.why.length});
+  var rank=function(r){var v=dzvState(g.key,r.skill);return (v&&v.s==='fixed'?10:0)+(r.why.length?0:r.type==='changed'?1:r.type!=='same'?2:3)};
+  var list=(dz.vall?R.rows:need).slice().sort(function(a,b){return rank(a)-rank(b)||String(a.cls).localeCompare(b.cls)||a.name.localeCompare(b.name)});
+  var n=function(t){return R.rows.filter(function(r){return r.type===t}).length};
+  var h='<div class="panel" style="display:flex;gap:14px;align-items:center;flex-wrap:wrap"><h2 style="margin:0">Build check</h2><label class="chk">Build <select data-dzs="vb">'+B.slice().reverse().map(function(x){return '<option value="'+esc(x.key)+'"'+(x.key===g.key?' selected':'')+'>'+esc(x.key+' ('+x.docs.length+' match'+(x.docs.length===1?'':'es')+', '+mtitle(x.docs[x.docs.length-1])+')')+'</option>'}).join('')+'</select></label><label class="chk"><input type="checkbox" data-dzc="vall"'+(dz.vall?' checked':'')+'> Show unchanged skills</label></div>';
+  h+='<div class="kpis">'+(i?[[n('new'),'New skills'],[n('changed'),'Changed']]:[[R.rows.length,'Skills (no earlier build)']]).concat([[R.rows.filter(function(r){return r.why.length}).length,'With data problems'],[(need.length-open.length)+' / '+need.length,'Signed off']]).map(function(x){return '<div class="kpi"><b>'+x[0]+'</b><small>'+x[1]+'</small></div>'}).join('')+'</div>';
+  var btn=function(r,st,l,pri){return '<button class="btn'+(pri?'':' ghost')+'" type="button" data-aop="bug:'+esc(dzvKey(g.key,r.skill))+'|'+st+'">'+l+'</button>'};
+  h+='<div class="panel"><p class="note" style="margin:0 0 8px">Sign a skill off once you have checked in game that it behaves as designed. A sign-off covers this build only. Skills under '+DZV.casts+' casts need more play before the data means much.</p>'+(list.length?'<div class="dzv">'+plainTable(['Class','Skill','What changed','Data check','Casts',''],list.map(function(r){var v=dzvState(g.key,r.skill),done=v&&v.s==='fixed',devs=v&&v.s==='devs';
+    var what=(r.type==='new'?'<span class="tag warn">New</span>':r.type==='changed'?'<span class="tag warn">Changed</span><br>'+r.ch.map(esc).join('<br>'):r.type==='first'?'-':'<span class="note" style="margin:0">Unchanged</span>');
+    var chk=r.why.length?'<span class="tag err">Problem</span><br>'+r.why.map(esc).join('<br>'):r.low?'<span class="tag">Needs more play</span>':'<span class="tag ok">Data OK</span>';
+    return '<tr><td style="text-align:left">'+(r.cls?clsPlain(r.cls):'-')+'</td><td style="text-align:left"><strong>'+esc(r.name)+'</strong></td><td style="text-align:left;white-space:normal;min-width:180px">'+what+'</td><td style="text-align:left;white-space:normal;min-width:180px">'+chk+'</td><td>'+num(r.casts)+'</td><td style="text-align:right">'+(done?'<span class="tag ok" title="'+esc(v.n||'')+'">Signed off</span> '+btn(r,'open','Undo'):(devs?'<span class="tag warn">With devs</span> ':'')+btn(r,'fixed','Sign off',1)+' '+(devs?btn(r,'open','Undo'):btn(r,'devs','Send to devs')))+'</td></tr>'}).join(''))+'</div>':'<p class="note" style="margin:0">No new or changed skills and no data problems in this build.</p>')+'</div>';
+  var tn=dzvTable(g),tp=dzvTable(B[i-1]);
+  h+='<div class="panel"><h2 style="margin:0 0 4px">Not covered by this check</h2><p class="note" style="margin:0">A skill nobody has cast does not appear, because ledgers do not list skill names'+(tn==null?'':'. This build\'s skill table has '+tn+' rows'+(tp!=null&&tp!==tn?', '+(tn>tp?'up':'down')+' from '+tp:'')+' (the rows can include things that are not class skills)')+'. Talents, range, duration and effects are not recorded either, so check those in game.</p></div>';
+  if(R.gone.length)h+='<div class="panel"><h2 style="margin:0 0 4px">Not cast in this build ('+R.gone.length+')</h2><p class="note" style="margin:0 0 6px">Used in an earlier build. Either removed, renamed, or nobody has tried it yet.</p><p style="margin:0">'+R.gone.map(esc).join(', ')+'</p></div>';
+  return h;
+}
 function viewDzBuilds(){
   var B=dzBuilds(),h='';
   if(!B.length)return empty('No ledger matches yet','Upload Match Ledger files to compare builds.');
@@ -3963,6 +4021,7 @@ function viewFlags(){
   var bal=[],B=dzBuilds(),last=B[B.length-1];
   if(MB.doc===undefined)mbLoad().then(function(){render()});
   if(last)bal=dzChecks(last,bugs).filter(function(c){return !c.low&&(c.status==='fail'||c.status==='warn')}).sort(function(a,b){return dzOrder(a)-dzOrder(b)}).map(function(c){return row('<span class="tag '+DZS[c.status][1]+'">'+DZS[c.status][0]+'</span>',c.title,c.sum,esc(c.grp),go('score','Scorecard'))});
+  var VB=dzvBuilds();if(VB.length){var vk=VB[VB.length-1].key,left=dzvOpen(vk,dzvRows(VB,VB.length-1).rows);if(left.length)bal.unshift(row('<span class="tag warn">Check</span>',left.length+' skill'+(left.length===1?'':'s')+' not signed off','New, changed or with data problems in the newest build',esc(vk),go('valid','Build check')))}
   return panel('Crashes and errors','From saved bug reports. Marking a problem Fixed or Ignored removes it from this list.',crash,'Nothing flagged. Drop a log or crash folder under Bug reports and save the report to see it here.')+
     panel('Abilities and mechanics','Checks run on every stored match.'+(function(){var q={};bugs.forEach(function(b){if(b.s==='quiet')q[b.id]=1});var n=Object.keys(q).length;return n?' '+n+' not seen in the last '+BUG_QUIET+' builds '+(n===1?'is':'are')+' hidden; see Not seen lately under Match checks.':''})(),order.filter(function(g){return !fmt(g)}).map(checkRow),'No open match checks.')+
     panel('Balance','Scorecard fails and warnings for the newest build'+(last?' ('+esc(dzBLabel(last))+')':'')+'.',bal,'Nothing failing. Checks that need more matches are not listed.')+
@@ -3972,7 +4031,7 @@ function viewDesigner(){
   if(!canDesign)return '<div><h1>Designer</h1></div>'+empty('Designers and admins only','These tools are for designers and admins.');
   /* three levels: the page (Designer), a group of tools, and the tools in that group. The group is worked out from the open tool. */
   var G=dzMatches(),groups=[['bugs','Bugs',[['flags','Flagged issues'],['reports','Bug reports'],['bugs','Match checks'+(lastBugCount?' ('+lastBugCount+')':'')]]],
-    ['balance','Balance',[['overview','Overview'],['score','Scorecard'],['graphs','Graphs'],['builds','Builds'],['balance','Skill balance'],['skills','Skills'],['mobs','Mobs']]],
+    ['balance','Balance',[['overview','Overview'],['valid','Build check'],['score','Scorecard'],['graphs','Graphs'],['builds','Builds'],['balance','Skill balance'],['skills','Skills'],['mobs','Mobs']]],
     ['data','Data',[['data','Data health'],['json','JSON reader']]]];
   if(canEdit)groups.push(['admin','Admin',[['handler','Match handler'],['upload','Upload'],['accounts','Accounts']]]);
   var flat=[];groups.forEach(function(g){g[2].forEach(function(t){flat.push(t[0])})});
@@ -3993,6 +4052,7 @@ function viewDesigner(){
   if(sn.cur==='accounts'&&canEdit)return h+accountsPanel();
   if(sn.cur==='skills')return h+viewSkills().replace('<h1>Skills</h1>','<h2 style="margin:0">Skills</h2>');
   if(sn.cur==='mobs')return h+viewDzMobs();
+  if(sn.cur==='valid')return h+viewDzValid();
   if(sn.cur==='score')return h+viewDzScore();
   if(sn.cur==='builds')return h+viewDzBuilds();
   if(!G.all.length)return h+empty('No ledger matches yet','Upload Match Ledger files to see graphs across matches.');
