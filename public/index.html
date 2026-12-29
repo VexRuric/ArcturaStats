@@ -1058,9 +1058,9 @@ function viewSnapshot(id){
     [0,1].forEach(function(f){var o=outcome(d,f),pl=(d.players||[]).filter(function(p){return p.team===f});if(!pl.length&&!(d.teams||{})[f])return;var a=F[f];a.m++;if(o==='win')a.w++;else if(o==='loss')a.l++;else if(o==='draw')a.dr++;else a.u++});
     (d.players||[]).forEach(function(p){if(hideBots&&isBot(p.name))return;
       var f=p.team>=0?F[p.team]:null;if(f){f.k+=p.kills;f.sc+=p.score;f.mob+=p.mobKills}K+=p.kills;
-      var a=P[p.name]||(P[p.name]={ms:0,mm:0,ml:0,mb:0,rp:0,rr:0,rc:0,rk:0,name:p.name,games:0,w:0,l:0,k:0,d:0,score:0,mob:0,cp:0,rc:0,dmg:0,dm:0,cls:{},best:0});
+      var a=P[p.name]||(P[p.name]={ms:0,mm:0,ml:0,mb:0,rp:0,rr:0,rc:0,rk:0,name:p.name,games:0,w:0,l:0,k:0,d:0,score:0,mob:0,cp:0,dmg:0,dm:0,cls:{},best:0});
       var mz=mobSizes(p),rl=relicOf(p);if(mz){a.ms+=mz.s;a.mm+=mz.m;a.ml+=mz.l;a.mb+=mz.b}if(rl){a.rp+=rl.p;a.rr+=rl.r;a.rc+=rl.c;a.rk+=rl.k}
-      a.games++;a.k+=p.kills;a.d+=p.deaths;a.score+=p.score;a.mob+=p.mobKills;a.cp+=p.cpCaps||0;a.rc+=p.relicCaps||0;if(p.score>a.best)a.best=p.score;
+      a.games++;a.k+=p.kills;a.d+=p.deaths;a.score+=p.score;a.mob+=p.mobKills;a.cp+=p.cpCaps||0;if(p.score>a.best)a.best=p.score;
       var o=outcome(d,p.team);if(o==='win')a.w++;else if(o==='loss')a.l++;
       if(!d.noDmg){a.dmg+=p.dmg;a.dm+=(d.duration||0)/60}
       if(p.cls){a.cls[p.cls]=(a.cls[p.cls]||0)+1;var c=C[p.cls]||(C[p.cls]={cls:p.cls,picks:0,dmg:0,mins:0,k:0,d:0,score:0});c.picks++;c.k+=p.kills;c.d+=p.deaths;c.score+=p.score;if(!d.noDmg){c.dmg+=p.dmg;c.mins+=(d.duration||0)/60}}})});
@@ -1071,14 +1071,20 @@ function viewSnapshot(id){
   var hasMap=ms.some(function(m){return m.doc.ledger&&(m.doc.players||[]).some(function(p){return p.pos&&p.pos.length})});
   { var evw=F[0].w===F[1].w?null:(F[0].w>F[1].w?0:1);if(evw!=null&&TFLAG[evw])h+='<div class="sbn l" aria-hidden="true"><img alt="" src="'+TFLAG[evw]+'"></div><div class="sbn r" aria-hidden="true"><img alt="" src="'+TFLAG[evw]+'"></div>'; }
   var st=accoladePanel(anaEventRows(ms),true,'Event accolades',ms)+evTopCards(prow)+evMatchTable(ms);
-  st+='<div class="panel"><h2>Players across the event</h2>'+table('snplayers',[
+  st+='<div class="panel mtbl"><h2>Players across the event</h2>'+table('snplayers',[
     {k:'name',l:'Player',f:function(r){return '<a class="plink" href="#player-'+slug(r.name)+'">'+esc(r.name)+'</a>'}},
-    {k:'main',l:'Class',f:function(r){return r.main?clsCell(r.main):'-'}},
-    {k:'games',l:'Games'},{k:'wr',l:'W-L',f:function(r){return r.w+'-'+r.l+(r.wr>=0?' ('+num(r.wr)+'%)':'')}},
-    {k:'score',l:'Points',f:function(r){return num(r.score)}},{k:'avg',l:'Avg pts',f:function(r){return num(r.avg)}},
-    {k:'k',l:'K'},{k:'d',l:'D'},{k:'kdr',l:'K/D',f:function(r){return num(r.kdr,2)}},
-    {k:'mob',l:'Mobs'},{k:'ms',l:'Mobs S/M/L/B',f:function(r){return r.ms+r.mm+r.ml+r.mb?r.ms+'/'+r.mm+'/'+r.ml+'/'+r.mb:'-'}},{k:'cp',l:'CP caps'},{k:'rp',l:'Relic P/R/C/K',f:function(r){return r.rp+r.rr+r.rc+r.rk?r.rp+'/'+r.rr+'/'+r.rc+'/'+r.rk:'-'}},
-    {k:'dpm',l:'Dmg/min',f:function(r){return r.dpm<0?'-':num(r.dpm)}}],prow)+'<p class="note">W-L counts games where the player\'s side won or lost. Dmg/min and class only cover matches that have combat log damage; screenshot summaries do not.</p></div>';
+    {k:'main',l:'Class',tip:'Class played most often',f:function(r){return r.main?clsCell(r.main):'-'}},
+    {k:'games',l:'Games',tip:'Matches played'},
+    {k:'wr',l:'W-L',tip:'Wins and losses, with win rate',f:function(r){return r.w+'-'+r.l+(r.wr>=0?' ('+num(r.wr)+'%)':'')}},
+    {k:'score',g:'Points',l:'Total',tip:'Points earned across the event',f:function(r){return num(r.score)}},
+    {k:'avg',g:'Points',l:'Per game',tip:'Average points per match',f:function(r){return num(r.avg)}},
+    {k:'k',g:'Combat',l:'K',tip:'Kills'},{k:'d',g:'Combat',l:'D',tip:'Deaths'},
+    {k:'kdr',g:'Combat',l:'K/D',tip:'Kills for each death',f:function(r){return num(r.kdr,2)}},
+    {k:'dpm',g:'Combat',l:'Dmg/min',tip:'Damage dealt for each minute played',f:function(r){return r.dpm<0?'-':num(r.dpm)}},
+    {k:'mob',g:'Mob kills',l:'Total',tip:'All mob kills'},
+    {k:'ms',g:'Mob kills',l:'Small',tip:'Small mob kills'},{k:'mm',g:'Mob kills',l:'Med',tip:'Medium mob kills'},{k:'ml',g:'Mob kills',l:'Large',tip:'Large mob kills'},{k:'mb',g:'Mob kills',l:'Boss',tip:'Boss kills'},
+    {k:'cp',g:'Objectives',l:'CP',tip:'Control point captures'},
+    {k:'rp',g:'Objectives',l:'Grabs',tip:'Relic pickups'},{k:'rr',g:'Objectives',l:'Returns',tip:'Relic returns'},{k:'rc',g:'Objectives',l:'Relics',tip:'Relic captures'},{k:'rk',g:'Objectives',l:'Carriers',tip:'Kills on a player carrying a relic'}],prow)+'<p class="note">Click a heading to sort. W-L counts matches where the player\'s side won or lost. CP: control point captures. Grabs: relic pickups. Relics: relics captured. Carriers: kills on a relic carrier. Damage and class only cover matches with combat log damage, not screenshot summaries.</p></div>';
   var crow=Object.keys(C).map(function(k){var c=C[k];c.dpm=c.mins?c.dmg/c.mins:-1;c.kdr=c.d?c.k/c.d:c.k;c.avg=c.score/c.picks;return c});
   st+='<div class="cols"><div class="panel"><h2>Matches</h2>'+ms.map(function(m){var d=m.doc,pl=(d.players||[]).filter(function(p){return !(hideBots&&isBot(p.name))}).slice().sort(function(a,b){return b.score-a.score});
     return '<details class="cdet"'+(ms.length<=3?'':'')+'><summary><a class="plink" href="#match-'+esc(m.id)+'">'+esc(mtitle(d))+'</a> '+resultTag(d)+' <span class="note" style="margin:0">'+dur(d.duration||0)+'</span></summary><div class="scroll"><table><thead><tr><th scope="col"><button type="button" disabled>Player</button></th><th scope="col"><button type="button" disabled>Team</button></th><th scope="col"><button type="button" disabled>Class</button></th><th scope="col"><button type="button" disabled>Pts</button></th><th scope="col"><button type="button" disabled>K/D</button></th><th scope="col"><button type="button" disabled>Mobs</button></th></tr></thead><tbody>'+pl.map(function(p){return '<tr><td><a class="plink" href="#player-'+slug(p.name)+'">'+esc(p.name)+'</a></td><td>'+teamTag(p.team)+'</td><td>'+(p.cls?clsCell(p.cls):'-')+'</td><td>'+num(p.score)+'</td><td>'+p.kills+'/'+p.deaths+'</td><td>'+p.mobKills+'</td></tr>'}).join('')+'</tbody></table></div>'+(d.partial?'<p class="note">Screenshot summary. The roster may be missing players cut off at the bottom of the screenshot.</p>':'')+'</details>'}).join('')+'</div>'+
