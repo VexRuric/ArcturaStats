@@ -237,10 +237,11 @@ function parseMatchLedger(text,fileName){
   var players=L.players.map(function(p){
     var s=p.stats||{},hits=0,mp=0,mm=0;(p.skills||[]).forEach(function(k){hits+=((k.pvp||{}).hits||0)+((k.pve||{}).hits||0);mp+=(k.pvp||{}).mitigated||0;mm+=(k.pve||{}).mitigated||0});
     var boss=+s.bossDamage||0,pveT=+s.pveDamage||0,pvp=+s.pvpDamage||0;
+    var HL=L.hitLog,nsk=0;if(HL&&HL.cols){var hA=HL.cols.indexOf('attacker'),hV=HL.cols.indexOf('victim'),hS=HL.cols.indexOf('skill');HL.rows.forEach(function(r){if(r[hA]===p.id&&r[hV]>=0&&(!r[hS]||r[hS]==='None'))nsk++})}
     var t=tiers[p.id]||{Easy:0,Medium:0,Hard:0};
     var tl=p.timeline,ci=tl&&tl.cols?{a:tl.cols.indexOf('pvpDmg'),b:tl.cols.indexOf('pveDmg')}:null;
     if(ci&&tl.rows){var a=[],per=Math.max(1,Math.round(BUCKET/(tl.binSec||10)));for(var i=0;i<n;i++){var sum=0;for(var j=i*per;j<(i+1)*per&&j<tl.rows.length;j++)sum+=(tl.rows[j][ci.a]||0)+(tl.rows[j][ci.b]||0);a.push(r1(sum))}if(a.some(Boolean))series[p.name]=a}
-    return{name:p.name,cls:p.class||'',team:p.team==null?-1:p.team,
+    return{nsk:nsk,name:p.name,cls:p.class||'',team:p.team==null?-1:p.team,
       dmg:r1(pvp+pveT),dmgP:r1(pvp),dmgM:r1(Math.max(0,pveT-boss)),dmgB:r1(boss),taken:r1(s.damageTaken),absorbed:r1((s.shieldAbsorbed||0)+(s.damageBlocked||0)+(s.blockedDamage||0)+(s.blocked||0)),mitP:r1(mp),mitM:r1(mm),mit:r1(s.damageMitigated||s.mitigated||s.mitigatedDamage||s.damageReduced||0),healRecv:r1(s.healReceived),heal:r1(s.pvpHeal),
       kills:s.kills||0,deaths:s.deaths||0,assists:s.assists||0,mobKills:s.mobKills||0,bossKills:bossK[p.id]||0,score:s.points||0,
       hits:hits,crits:s.crits||0,maxHit:0,
@@ -1137,7 +1138,7 @@ function copyBugs(){
 }
 var DOC_LIMIT=3.5*1024*1024,DOC_WARN=0.8*DOC_LIMIT;
 /* position check limits: kill distance between attacker and defender, kill event vs sampled defender, map bound, movement while dead, sample gap (s), standing still (units, s) */
-var POSMAX={kill:75,loc:40,bound:350,dead:5,gap:15,still:8,stillSec:120,mob:40,camp:100,obj:60,cp:40,pair:1};
+var POSMAX={kill:75,loc:40,bound:350,dead:5,gap:15,still:8,stillSec:120,mob:75,camp:100,obj:60,cp:40,pair:1};
 function viewAdmin(part){
   admPart=part||'data';lastBugPanel='';
   var h='<div><h1>Admin</h1><p class="sub">Match handling, uploads, accounts, and automatic checks that find problems in the logs, the game and the balance '+statusLine()+'</p></div>';
@@ -1157,7 +1158,7 @@ function viewAdmin(part){
   function addIssue(id,sev,check,items,detail){
     var g={},o=[];items.forEach(function(x){var k=x.m||'all';if(!g[k]){g[k]={key:id+':'+k,id:id,sev:sev,check:check,detail:detail,m:x.m||null,mn:x.mn||'All matches',ctx:x.m?matchCtx(x.m):'',who:[]};o.push(g[k])}if(x.t)g[k].who.push(x.t)});
     o.forEach(function(b){bl.push(b)})}
-  var ssZero=[],commitHi=[],noKind=[],noSkill=[],ovSkill=[],ovItem=[],scoreBad=[],noRes=[],posKill=[],posKillLoc=[],posOob=[],posDead=[],posGap=[],posFrozen=[],posNoXY=[],posMob=[],posObj=[],posPair=[],oldFmt=[],noClass=[],noTeam=[],priest0=[],killNoDmg=[],short=[],bigDoc=[],hits=[],practice=[],noCols=[],noCore=[],noOther=[],oddType=[],blankType=[];
+  var commitHi=[],noKind=[],noSkill=[],ovSkill=[],ovItem=[],scoreBad=[],noRes=[],posKill=[],posKillLoc=[],posOob=[],posDead=[],posGap=[],posFrozen=[],posNoXY=[],posMob=[],posObj=[],posPair=[],oldFmt=[],noClass=[],noTeam=[],priest0=[],killNoDmg=[],short=[],bigDoc=[],hits=[],practice=[],noCols=[],noCore=[],noOther=[],oddType=[],blankType=[];
   ms.forEach(function(m){var d=m.doc;T.mins+=(d.duration||0)/60;T.rows+=d.rows||0;
     var sz=JSON.stringify(d).length;if(sz>sizeMax)sizeMax=sz;if(sz>DOC_WARN)bigDoc.push({m:m.id,mn:mtitle(d)});
     if(!hasResult(d))noRes.push({m:m.id,mn:mtitle(d),t:d.ledger?(d.endReason||'no end reason'):''});if(d.scoreCheck&&d.scoreCheck.ok===false)scoreBad.push({m:m.id,mn:mtitle(d),t:'reported '+JSON.stringify(d.scoreCheck.reported)+' vs sum of types '+JSON.stringify(d.scoreCheck.sumOfTypes)});if(!d.v||d.v<2)oldFmt.push({m:m.id,mn:mtitle(d)});if((d.duration||0)<300)short.push({m:m.id,mn:mtitle(d)});if(isPractice(d))practice.push({m:m.id,mn:mtitle(d)});
@@ -1206,8 +1207,8 @@ function viewAdmin(part){
       if(isBot(p.name)){T.bots[p.name]=1;return}T.humans[p.name]=1;
       T.dmg+=p.dmg;T.kills+=p.kills;T.deaths+=p.deaths;T.boss+=p.bossKills;
       if(!p.cls)noClass.push({m:m.id,mn:mtitle(d),t:p.name});if(p.team==null||p.team<0)noTeam.push({m:m.id,mn:mtitle(d),t:p.name});
-      (p.skills||[]).forEach(function(k){var nmk=p.name+' '+skName(k.skill);if(k.acc&&k.acc.k==='Skillshot'&&k.casts>=5&&!k.acc.a)ssZero.push({m:m.id,mn:mtitle(d),t:nmk+' ('+k.casts+' casts, '+(k.pvp.hits+k.pve.hits)+' hits)'});if(k.cm>k.casts)commitHi.push({m:m.id,mn:mtitle(d),t:nmk+' committed '+k.cm+', cast '+k.casts});if(k.nk)noKind.push({m:m.id,mn:mtitle(d),t:nmk+' ('+k.casts+' casts, '+(k.pvp.hits+k.pve.hits)+' hits)'})});
-      (function(){var sk=0;(p.skills||[]).forEach(function(k){sk+=k.pvp.hl});var fs=fromSum[p.name]||0;if(fs-sk>=100&&fs-sk>0.03*fs){var gap=fs-sk,cand=(p.skills||[]).filter(function(k){return k.acc&&k.acc.k==='Skillshot'&&!k.acc.a&&k.casts>=1&&!((k.pvp.hits||0)+(k.pve.hits||0))}).map(function(k){return skName(k.skill)+' ('+k.casts+' cast'+(k.casts===1?'':'s')+')'}),fl=gap>=290&&Math.abs(gap/300-Math.round(gap/300))*300<=Math.max(3,0.004*gap)?Math.round(gap/300):0;noSkill.push({m:m.id,mn:mtitle(d),t:p.name+(p.cls?' ('+p.cls+')':'')+' '+Math.round(gap)+' of '+Math.round(fs)+' damage'+(fl?', exactly '+fl+' hits of 300 (flat, not reduced by armor)':'')+(cand.length?'. Likely source, skillshots with casts but no recorded hits: '+cand.join(', '):'')})}})();
+      (p.skills||[]).forEach(function(k){var nmk=p.name+' '+skName(k.skill);if(k.cm>k.casts)commitHi.push({m:m.id,mn:mtitle(d),t:nmk+' committed '+k.cm+', cast '+k.casts});if(k.nk)noKind.push({m:m.id,mn:mtitle(d),t:nmk+' ('+k.casts+' casts, '+(k.pvp.hits+k.pve.hits)+' hits)'})});
+      (function(){var sk=0;(p.skills||[]).forEach(function(k){sk+=k.pvp.hl});var fs=fromSum[p.name]||0;if(fs-sk>=100&&fs-sk>0.03*fs){var gap=fs-sk,cand=(p.skills||[]).filter(function(k){return k.acc&&k.acc.k==='Skillshot'&&!k.acc.a&&k.casts>=1&&!((k.pvp.hits||0)+(k.pve.hits||0))}).map(function(k){return skName(k.skill)+' ('+k.casts+' cast'+(k.casts===1?'':'s')+')'}),fl=gap>=290&&Math.abs(gap/300-Math.round(gap/300))*300<=Math.max(3,0.004*gap)?Math.round(gap/300):0;noSkill.push({m:m.id,mn:mtitle(d),t:p.name+(p.cls?' ('+p.cls+')':'')+' '+Math.round(gap)+' of '+Math.round(fs)+' damage'+(fl?', exactly '+fl+' hits of 300 (flat, not reduced by armor)':'')+(p.nsk?'. The hit log has '+p.nsk+' hit'+(p.nsk===1?'':'s')+' with no skill name':'')+(cand.length?'. Likely source, skillshots with casts but no recorded hits: '+cand.join(', '):'')})}})();
       (p.skills||[]).forEach(function(k){var x=k.he;if(x&&x.o>=500&&x.e+x.o>0&&x.o/(x.e+x.o)>=0.5)ovSkill.push({m:m.id,mn:mtitle(d),t:p.name+' '+skName(k.skill)+' '+Math.round(100*x.o/(x.e+x.o))+'% ('+Math.round(x.o)+' wasted)'})});
       (p.it||[]).forEach(function(x){if(x.o>=300&&x.h+x.o>0&&x.o/(x.h+x.o)>=0.5)ovItem.push({m:m.id,mn:mtitle(d),t:p.name+' '+x.k+' '+Math.round(100*x.o/(x.h+x.o))+'% ('+Math.round(x.o)+' wasted)'})});
       if(p.cls==='Priest'&&!p.heal)priest0.push({m:m.id,mn:mtitle(d),t:p.name});
@@ -1217,27 +1218,24 @@ function viewAdmin(part){
     });
     var tm=d.teams||{};T.pts+=Object.keys(tm).reduce(function(s,k){return s+tm[k].points},0);T.relics+=Object.keys(tm).reduce(function(s,k){return s+tm[k].relics},0)});
   /* ledger books: points, kill credit and cast counts must add up between the lists inside one ledger */
-  var cdSpam=[],ptsGap=[],ptsOver=[],noKillPts=[],envDeaths=[],castGap=[];
+  var cdSpam=[],ptsGap=[],ptsOver=[],noKillPts=[],castGap=[];
   ms.forEach(function(m){var d=m.doc;if(!d.ledger)return;var tp=d.teamPoints||{},pl=d.players||[];
     [0,1].forEach(function(t){if(tp[t]==null)return;var ps=0;pl.forEach(function(p){if(p.team===t)ps+=p.score||0});
       if(ps!==tp[t]){var df=tp[t]-ps;(df>0?ptsGap:ptsOver).push({m:m.id,mn:mtitle(d),t:'Team '+t+': team points '+tp[t]+', players add up to '+ps+' ('+(df>0?df+' point'+(df===1?'':'s')+' no player is credited for':(-df)+' more than the team has')+')'})}});
-    var kills=(d.log||[]).filter(function(e){return e.k==='kill'}),byP=kills.filter(function(e){return e.a!=='Mob or environment'&&e.a!=='?'}),env=kills.length-byP.length;
-    if(env)envDeaths.push({m:m.id,mn:mtitle(d),t:env+' death'+(env===1?'':'s')+' caused by a mob or the environment, no player credited'+(d.pointsByType&&d.scoreEv?'':'')});
+    var kills=(d.log||[]).filter(function(e){return e.k==='kill'}),byP=kills.filter(function(e){return e.a!=='Mob or environment'&&e.a!=='?'});
     if(d.scoreEv&&d.scoreEv.n){var di=d.scoreEv.n.indexOf('DeathPoint'),ev=di<0?0:d.scoreEv.r.filter(function(r){return r[2]===di}).length;
-      if(di>=0&&byP.length!==ev)noKillPts.push({m:m.id,mn:mtitle(d),t:byP.length+' player kill'+(byP.length===1?'':'s')+' in the kill list, '+ev+' DeathPoint score event'+(ev===1?'':'s')+(ev<byP.length?': '+(byP.length-ev)+' kill'+(byP.length-ev===1?'':'s')+' earned no team points':': '+(ev-byP.length)+' more point event'+(ev-byP.length===1?'':'s')+' than kills')})}
+      var free=di<0?[]:d.scoreEv.r.filter(function(r){return r[2]===di}).map(function(r){return r[0]}),miss=byP.filter(function(e){var i=free.findIndex(function(t){return t-e.t>-1&&t-e.t<4});if(i<0)return true;free.splice(i,1);return false}).map(function(e){return e.a+' killed '+e.b+' at '+dur(e.t)});
+      if(di>=0&&byP.length!==ev)noKillPts.push({m:m.id,mn:mtitle(d),t:byP.length+' player kill'+(byP.length===1?'':'s')+' in the kill list, '+ev+' DeathPoint score event'+(ev===1?'':'s')+(ev<byP.length?': '+(byP.length-ev)+' kill'+(byP.length-ev===1?'':'s')+' earned no team points'+(miss.length?' ('+miss.slice(0,5).join(', ')+')':''):': '+(ev-byP.length)+' more point event'+(ev-byP.length===1?'':'s')+' than kills')})}
     if(d.castLog&&d.castLog.r&&d.castLog.r.length<30000){var cn={};d.castLog.r.forEach(function(r){cn[r[1]]=(cn[r[1]]||0)+1});
-      /* a cast that starts while the skill is on cooldown or unaffordable: more casts than commits, casts packed inside the cooldown */
-      var cdt={};d.castLog.r.forEach(function(r){var k=r[1]+'|'+d.castLog.n[r[2]];(cdt[k]=cdt[k]||[]).push(r[0])});
-      pl.forEach(function(p,i){(p.skills||[]).forEach(function(k){var au=k.cd&&k.cd.a;if(!(au>=10)||!(k.casts>=3)||!(k.cm>0)||/AutoAttack$/.test(k.skill))return;var ts=(cdt[i+'|'+k.skill]||[]).slice().sort(function(x,y){return x-y}),burst=0,inCd=0;
-        ts.forEach(function(t,j){if(j&&t-ts[j-1]<1)burst++;if(j&&t-ts[j-1]<au*0.5)inCd++});
-        if(k.casts-k.cm>=3&&k.casts>=1.6*k.cm&&burst>=2)cdSpam.push({m:m.id,mn:mtitle(d),t:p.name+' '+skName(k.skill)+': '+k.casts+' casts but only '+k.cm+' committed, '+burst+' cast'+(burst===1?'':'s')+' less than 1 s after another, cooldown '+Math.round(au)+' s ('+inCd+' cast'+(inCd===1?'':'s')+' came in less than half of it)'})})});
+      /* A cast without a commit spent nothing and started no cooldown, which is normal for a refused press. It is only a problem when the skill still took effect more often than it was paid for. */
+      pl.forEach(function(p){(p.skills||[]).forEach(function(k){var att=k.acc&&k.acc.a;if(!(k.cm>0)||k.casts-k.cm<3||!(att>k.cm)||/AutoAttack$/.test(k.skill))return;
+        cdSpam.push({m:m.id,mn:mtitle(d),t:p.name+' '+skName(k.skill)+': took effect '+att+' times but paid for only '+k.cm+' of '+k.casts+' casts'})})});
       pl.forEach(function(p,i){var st=p.stats&&p.stats.casts;if(st==null)return;var lg=cn[i]||0;if(lg!==st)castGap.push({m:m.id,mn:mtitle(d),t:p.name+': cast counter '+st+', cast log '+lg+' ('+Math.abs(lg-st)+(lg>st?' more rows in the log':' fewer rows in the log')+')'})})}});
   addIssue('ptsOver','Medium','Players earned more points than their team has',ptsOver,'The points on the players add up to more than the team total. That cannot be right: a point was given to a player but never reached the team (or a team event was dropped).');
   addIssue('ptsGap','Low','Team has points that no player is credited for',ptsGap,'The team total is higher than what its players earned. Objective points (camps, control points, relics) can go to the team by design, so confirm that each gap is meant. The ledger scoreCheck only compares team points with point types, so it cannot see this.');
-  addIssue('noKillPts','Medium','A player kill earned no team points (or points came without a kill)',noKillPts,'Every kill by a player should produce one DeathPoint score event for that team. The counts differ, so a kill was not scored or a point was awarded without a kill.');
-  addIssue('envDeaths','Low','Deaths with no player credited',envDeaths,'A mob, a boss or the environment killed a player. Points for it, if any, go to no player and no team, and the kill list has no NPC name or boss entry for it.');
+  addIssue('noKillPts','Medium','A player kill earned no team points (or points came without a kill)',noKillPts,'Every kill by a player should produce one DeathPoint score event for that team. Deaths to mobs, bosses and the environment are not counted here, since they score nothing. The counts differ, so a player kill was not scored or a point was awarded without a kill.');
   addIssue('castGap','Low','Cast counter and cast log disagree',castGap,'A player stat says one number of casts and the cast log has another. Casts near the end of a match are the usual miss.');
-  addIssue('cdSpam','Medium','A skill can be cast again and again through its cooldown or cost',cdSpam,'The skill has many more casts than commits (a commit is what spends the resource and starts the cooldown), and some casts come less than a second after the last. Held or spammed input is being activated although it cannot be afforded or is on cooldown. For a teleport such as AstralStep that lets a player cross the map. The check needs the skill to have a cooldown of 10 s or more.');
+  addIssue('cdSpam','Medium','A skill took effect without paying its cost or cooldown',cdSpam,'The skill landed or missed more times than it was committed (a commit is what spends the resource and starts the cooldown), so some uses were free. Casting again and again until the resource runs out is normal and is not listed.');
   var med=median(hits.map(function(x){return x.v})),outl=hits.filter(function(x){return hits.length>=3&&med>0&&x.v>3*med}).map(function(x){return {m:x.m,mn:x.d,t:x.n+' hit '+num(x.v,1)}});
   var crow=Object.keys(cls).map(function(k){var c=cls[k];c.dpm=c.dmg/c.mins;c.tpm=c.taken/c.mins;c.hpm=c.heal/c.mins;c.kdr=c.deaths?c.kills/c.deaths:c.kills;return c});
   var avg=crow.length?crow.reduce(function(s,c){return s+c.dpm},0)/crow.length:0;
@@ -1252,7 +1250,6 @@ function viewAdmin(part){
   addIssue('noClass','Medium','Player class could not be inferred',noClass,'Class comes from spawn and regen effect names. The log should carry the class directly.');
   var wcAll=dzWrongClass(ms.filter(function(m){return m.doc.ledger}).map(function(m){return m.doc}),ms.filter(function(m){return m.doc.ledger}).map(function(m){return m.id}));
   addIssue('wrongclass','Medium','A skill was cast by a class that does not own it',wcAll.map(function(e){return {m:e.id,mn:e.mt,t:e.p+' ('+e.cls+') cast '+e.name+', a '+e.owner+' skill, x'+e.casts}}),'The class is read from the skill id or from who normally casts it. A cast by another class means the game gave a class a skill it should not have, or attributed a cast to the wrong player. The cast sequence for the player is under Graphs, Skills, Sequence.');
-  addIssue('skillshot0','Medium','A skillshot was cast but no attempts were recorded',ssZero,'The skill has casts but its accuracy block shows zero attempts, so accuracy cannot be measured and its hits may be missing from the skill. AimedShot does this in every match so far.');
   addIssue('commitHi','Low','A skill committed more than it was cast',commitHi,'Committed (resources spent) is higher than casts, which should not happen. The cast counter may not see every start of a charged or multi-step skill.');
   addIssue('nokind','Low','A skill has no accuracy kind',noKind,'Every other skill reports an accuracy block or a kind such as Unset or Utility. These report neither, so their accuracy cannot be graded. ArcaneWall and Voidsnare do this.');
   addIssue('noskill','Medium','A player dealt damage that none of their skills account for',noSkill,'What victims lost to this player (damageTakenFrom) is higher than the sum of the damage on the player\'s own skills, so some hits are not credited to any skill. Skills for those hits are missing from the skill list, or are not counted. Seen so far: multi-part skillshots (Warrior Leap, which deals a flat 300 to each enemy it lands on, and Hunter Aimed Shot) land damage but record 0 attempts and 0 hits, so the damage reaches the victim and the player total but no skill. The Likely source line names such skills.');
@@ -1317,12 +1314,12 @@ function viewAdmin(part){
   function bugClosed(b){var rec=bugs[b.key];if(!rec||b.s==='open')return '';
     return '<br><span class="note" style="margin:4px 0 0;font-size:12px">'+esc(STL[b.s])+(rec.n?' by '+esc(rec.n):'')+', '+esc(bugDate(rec.at))+(rec.b?', newest build then '+esc(rec.b):'')+'</span>'}
   lastBugs=bl;lastBugCount=cnt.open+cnt.devs;
-  var shown=bl.filter(function(b){return bugFilter==='all'||(bugFilter==='active'?(b.s==='open'||b.s==='devs'):b.s===bugFilter)});
+  var shown=bl.filter(function(b){return (bugFilter==='all'&&b.s!=='ignored')||(bugFilter==='active'?(b.s==='open'||b.s==='devs'):b.s===bugFilter)});
   function bugBtn(b,s,l,pri){return '<button class="btn'+(pri?'':' ghost')+'" type="button" data-aop="bug:'+esc(b.key)+'|'+s+'">'+l+'</button>'}
   function bugActs(b){return b.s==='open'?bugBtn(b,'devs','Send to devs',1)+' '+bugBtn(b,'ignored','Ignore'):b.s==='devs'?bugBtn(b,'fixed','Mark fixed',1)+' '+bugBtn(b,'open','Reopen'):bugBtn(b,'open','Reopen')}
   function bth(l){return '<th scope="col"><button type="button" disabled>'+l+'</button></th>'}
   var bg='<div class="panel"><h2>Bugs ('+cnt.open+' open, '+cnt.devs+' with devs)</h2><p class="note" style="margin-top:0">Problems and missing data found in the stored combat logs. Send a bug to the devs to track it, then mark it fixed once a new build shows it is gone. Last seen is the newest match that still shows the problem and the build it ran on. Fixed bugs record who closed them and when, and show a red tag if the problem turns up again in a match played after that.</p>'+
-    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">'+[['active','Active ('+(cnt.open+cnt.devs)+')'],['open','Open ('+cnt.open+')'],['devs','With devs ('+cnt.devs+')'],['fixed','Fixed ('+cnt.fixed+')'],['ignored','Ignored ('+cnt.ignored+')'],['all','All ('+bl.length+')']].map(function(f){return '<button class="btn'+(bugFilter===f[0]?'':' ghost')+'" type="button" data-bugf="'+f[0]+'" aria-pressed="'+(bugFilter===f[0])+'">'+f[1]+'</button>'}).join('')+(cnt.devs?'<button class="btn ghost" type="button" data-bugcopy="1">Copy dev report</button>':'')+'</div>'+
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">'+[['active','Active ('+(cnt.open+cnt.devs)+')'],['open','Open ('+cnt.open+')'],['devs','With devs ('+cnt.devs+')'],['fixed','Fixed ('+cnt.fixed+')'],['ignored','Ignored ('+cnt.ignored+')'],['all','All ('+(bl.length-cnt.ignored)+')']].map(function(f){return '<button class="btn'+(bugFilter===f[0]?'':' ghost')+'" type="button" data-bugf="'+f[0]+'" aria-pressed="'+(bugFilter===f[0])+'">'+f[1]+'</button>'}).join('')+(cnt.devs?'<button class="btn ghost" type="button" data-bugcopy="1">Copy dev report</button>':'')+'</div>'+
     (bugMsg?'<p class="note" role="status">'+esc(bugMsg)+'</p>':'')+
     (shown.length?'<div class="scroll bgt"><table><thead><tr>'+bth('Match')+bth('Affected')+bth('Last seen')+bth('Status')+'<th scope="col"></th></tr></thead><tbody>'+
       (function(){var gs=[],gi={};shown.forEach(function(b){var g=gi[b.id];if(!g){g=gi[b.id]={id:b.id,sev:b.sev,check:b.check,detail:b.detail,rows:[]};gs.push(g)}g.rows.push(b)});
@@ -2102,7 +2099,7 @@ function viewBreakdown(id,d){
     return {skill:k.skill,name:skName(k.skill),casts:k.casts,hits:hits,hpc:k.casts?hits/k.casts:0,crit:hits?100*cr/hits:0,kills:k.pvp.kills+k.pve.kills,dp:dp,de:de,total:tot,dpc:k.casts?tot/k.casts:0,mitp:pre?100*(k.pvp.mit+k.pve.mit)/pre:0,
       cdv:k.cd&&k.cd.n&&k.cd.p>0?k.cd.p/k.cd.n:null,use:k.cd&&k.cd.n&&k.cd.p>0&&d.duration?Math.min(100,100*k.casts/(Math.floor(d.duration/(k.cd.p/k.cd.n))+1)):null,
       resS:k.res?Object.keys(k.res).map(function(x){return x+' '+num(k.res[x])}).join(', '):'',trap:k.pl&&k.pl.n?k.pl.t+' of '+k.pl.n:'',
-      accr:k.acc&&k.acc.a>0?100*k.acc.l/k.acc.a:null}});
+      accr:k.acc&&k.acc.a>0?100*k.acc.l/k.acc.a:null,miss:!!(k.acc&&k.acc.k==='Skillshot'&&!k.acc.a&&k.casts>0&&!(k.pvp.hits+k.pve.hits)&&!p.nsk)}});
   var tt=sk.reduce(function(a,x){return a+x.total},0);sk.forEach(function(x){x.share=tt?100*x.total/tt:0});
   function kp(v,l){return '<div class="kpi"><b>'+v+'</b><small>'+l+'</small></div>'}
   h+='<div class="panel"><h2>Player detail</h2><div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:12px"><label class="chk">Player <select id="bkPlayer">'+pl.map(function(p){return '<option value="'+esc(p.name)+'"'+(p.name===sel.name?' selected':'')+'>'+esc(p.name)+'</option>'}).join('')+'</select></label>'+teamTag(sel.team)+' '+clsCell(sel.cls)+'</div>'+
@@ -2111,7 +2108,7 @@ function viewBreakdown(id,d){
       {k:'name',l:'Ability',f:function(r){return '<span title="'+esc(r.skill)+'">'+esc(r.name)+'</span>'}},
       {k:'casts',l:'Casts',f:function(r){return num(r.casts)}},{k:'hits',l:'Hits',f:function(r){return num(r.hits)}},{k:'hpc',l:'Hits/cast',f:function(r){return num(r.hpc,2)}},{k:'crit',l:'Crit %',f:function(r){return num(r.crit,1)}},{k:'kills',l:'Kills',f:function(r){return num(r.kills)}},
       {k:'dp',l:'PvP dmg',f:function(r){return num(r.dp)}},{k:'de',l:'PvE dmg',f:function(r){return num(r.de)}},{k:'total',l:'Total',f:function(r){return num(r.total)}},{k:'share',l:'Share %',f:function(r){return num(r.share,1)}},{k:'dpc',l:'Dmg/cast',f:function(r){return num(r.dpc)}},{k:'mitp',l:'Mitigated %',f:function(r){return num(r.mitp,1)}},
-      {k:'cdv',l:'Cooldown',f:function(r){return r.cdv==null?'-':num(r.cdv,1)+'s'}},{k:'use',l:'Of possible casts %',f:function(r){return r.use==null?'-':num(r.use,0)}},{k:'resS',l:'Resource spent',f:function(r){return r.resS||'-'}},{k:'trap',l:'Placements triggered',f:function(r){return r.trap||'-'}},{k:'accr',l:'Accuracy %',f:function(r){return r.accr==null?'-':num(r.accr,1)}}],sk)
+      {k:'cdv',l:'Cooldown',f:function(r){return r.cdv==null?'-':num(r.cdv,1)+'s'}},{k:'use',l:'Of possible casts %',f:function(r){return r.use==null?'-':num(r.use,0)}},{k:'resS',l:'Resource spent',f:function(r){return r.resS||'-'}},{k:'trap',l:'Placements triggered',f:function(r){return r.trap||'-'}},{k:'accr',l:'Accuracy %',f:function(r){return r.miss?'Missed':r.accr==null?'-':num(r.accr,1)}}],sk)
       :'<p class="note">No per-ability stats for this player (older log or screenshot summary).</p>')+'</div>';
   h+=castTimeline(d,sel);
   /* matrix: players by abilities */
@@ -2697,7 +2694,7 @@ var MAPDOT={mob:['Mob kills','#ff8a00'],boss:['Boss kills','#ff2bd6'],relic:['Re
 var MAPUI={pos:{dots:[],cp:1,pl:1},kill:{dots:['mark','killer','arrow'],cp:0,pl:0},mob:{dots:['mob','boss'],cp:0,pl:0},obj:{dots:['cp','relic','boss'],cp:1,pl:1}};
 function mapPreset(md){var d={mob:0,boss:0,relic:0,cp:0,kill:0,arrow:0,mark:0,killer:0};(MAPUI[md]||MAPUI.pos).dots.forEach(function(k){d[k]=1});return d}
 /* Camp layouts, by the date of the match. Each camp is [x, y, tier], where the ledger spawns its mobs. The current ones are also anchors in MAPANCHOR above, so they sit on the symbols of the picture.
-   MAPCAMPS is the current layout (20 camps, from the map picture). Dec 7 also had the two far-corner Easy camps. Before Dec 7 there were two more Medium camps where the buff spawns are now, and the two camps either side of the centre had their tiers the other way round. */
+   MAPCAMPS is the current layout (20 camps, from the map picture). Matches from Dec 7 on also spawn the two far-corner Easy camps, which the picture has no symbol for. Before Dec 7 there were two more Medium camps where the buff spawns are now, and the two camps either side of the centre had their tiers the other way round. */
 var MAPCAMPS=[[-87,-132,"Hard"],[72,-141,"Hard"],[45,-48,"Hard"],[-45,49,"Hard"],[-73,142,"Hard"],[87,132,"Hard"],
   [-109,-105,"Medium"],[69,-71,"Medium"],[0,-67,"Medium"],[1,66,"Medium"],[-68,70,"Medium"],[109,105,"Medium"],
   [-39,-111,"Easy"],[-1,-77,"Easy"],[-54,-22,"Easy"],[53,-29,"Easy"],[-53,29,"Easy"],[53,22,"Easy"],[1,77,"Easy"],[39,111,"Easy"]];
@@ -2708,7 +2705,7 @@ var MAPCAMPS_OLD=[[-86,-132,"Hard"],[73,-142,"Hard"],[45,-48,"Hard"],[-46,48,"Ha
   /* a camp that never moved is the same camp in every layout, so combined maps count it once */
   .map(function(c){return MAPCAMPS_DEC7.filter(function(n){return n[2]===c[2]&&Math.hypot(n[0]-c[0],n[1]-c[1])<=3})[0]||c});
 function matchDay(d){var m=/(\d{4})\D(\d\d)\D(\d\d)/.exec((d&&d.meta&&d.meta.startedLocal)||'')||/(\d{4})-(\d\d)-(\d\d)/.exec((d&&d.name)||'');return m?m[1]+'-'+m[2]+'-'+m[3]:''}
-function campsFor(d){var day=matchDay(d);return !day||day>'2026-12-07'?MAPCAMPS:day==='2026-12-07'?MAPCAMPS_DEC7:MAPCAMPS_OLD}
+function campsFor(d){var day=matchDay(d);return !day||day>='2026-12-07'?MAPCAMPS_DEC7:MAPCAMPS_OLD}
 /* buff spawns and relic bases: symbol centres on the picture */
 var MAPBUFFS=[[433.5,503.5],[698.5,788.5]];
 function mapCpPx(k){var z=MAPZONES[k];return z?[mpx(z[0],z[1]),mpy(z[0],z[1])]:null}
@@ -2764,7 +2761,7 @@ function mapLegend(){
 }
 /* the fixed places: boss, relic bases and buff spawns. Mob camps are drawn by mapDots. Buff spawns did not exist before Dec 7. */
 /* The symbols come from the legend picture (map/arena-symbols.png: only what that picture adds to the clean one), drawn over the heat, one crop per place so each kind can be hidden. They show the current camps, so a match with another layout gets the drawn symbols instead. */
-function mapLayerOn(sel){return !!(mapImg.symLayer&&(sel.length!==1||campsFor(sel[0].doc)===MAPCAMPS))}
+function mapLayerOn(sel){return !!(mapImg.symLayer&&(sel.length!==1||campsFor(sel[0].doc)===MAPCAMPS_DEC7))}
 /* half the width of each symbol's crop, in picture pixels; wider would cut into the next symbol */
 var MAPCROP={cp:50,boss:34,base:42,buff:36,camp:31};
 function mapLayer(ctx,sel){
@@ -3100,18 +3097,29 @@ function dzFallback(d,p,skill){
   cl.r.forEach(function(x){if(x[1]!==pi||x[2]!==si)return;tot++;var w=tn.filter(function(q){return x[0]>=q.t0-0.5&&x[0]<=q.t1+0.8})[0];if(w){n++;by[w.by]=1}});
   return n?{n:n,tot:tot,by:Object.keys(by)}:null;
 }
+/* casts of each class-named skill made during a stretch of another class, for players who changed class mid-match; null when the player never changed */
+function dzStretch(d,name){
+  var pi=-1,p=null;(d.players||[]).forEach(function(q,i){if(q.name===name){pi=i;p=q}});var L=d.castLog;if(!p||!L||!L.n||!L.r)return null;
+  var cut=[],last='';(p.snap||[]).forEach(function(sn){var sg=sn.pr?dzSig(sn.pr):'';if(!sg||sg.indexOf('undefined')>=0||/^0(\/0)*$/.test(sg))return;if(sg!==last){cut.push(sn.t);last=sg}});if(cut.length<2)return null;
+  var cls=function(sk){var l=String(sk).replace(/^.*\./,'');return DZCL.filter(function(c){return l.indexOf(c)>=0})[0]};
+  var at=function(t){var i=0;while(i+1<cut.length&&cut[i+1]<=t)i++;return i},votes=cut.map(function(){return {}}),mine=L.r.filter(function(r){return r[1]===pi});
+  mine.forEach(function(r){var c=cls(L.n[r[2]]);if(c){var v=votes[at(r[0])];v[c]=(v[c]||0)+1}});
+  var of=votes.map(function(v){return Object.keys(v).sort(function(a,b){return v[b]-v[a]})[0]}),out={};
+  mine.forEach(function(r){var sk=L.n[r[2]],c=cls(sk);if(c){out[sk]=(out[sk]||0)+(of[at(r[0])]===c?0:1)}});
+  return out;
+}
 function dzWrongClass(docs,ids){
   var ent=[],tot={};
   docs.forEach(function(d,di){var swm={};dzClassSwaps(d).forEach(function(x){swm[x.name]=x});
     (d.players||[]).forEach(function(p){if(isBot(p.name)||!p.cls)return;(p.skills||[]).forEach(function(k){if(!k.casts)return;
-      ent.push({id:ids?ids[di]:'',bd:(d.meta||{}).skillsHash||'unknown',mt:mtitle(d),p:p.name,cls:p.cls,skill:k.skill,name:skName(k.skill),casts:k.casts,hits:k.pvp.hits+k.pve.hits,sw:swm[p.name]||null,fb:dzFallback(d,p,k.skill)});
-      var t=tot[k.skill]||(tot[k.skill]={all:0,act:0,by:{}});if(!swm[p.name]){t.all+=k.casts;t.act+=k.pvp.hits+k.pve.hits+((k.he&&k.he.n)||0);t.by[p.cls]=(t.by[p.cls]||0)+k.casts}})})});
+      ent.push({id:ids?ids[di]:'',bd:(d.meta||{}).skillsHash||'unknown',d:d,mt:mtitle(d),p:p.name,cls:p.cls,skill:k.skill,name:skName(k.skill),casts:k.casts,hits:k.pvp.hits+k.pve.hits,sw:swm[p.name]||null,fb:dzFallback(d,p,k.skill)});
+      var t=tot[k.skill]||(tot[k.skill]={all:0,act:0,by:{}});if(!swm[p.name]){t.all+=k.casts;t.act+=k.pvp.hits+k.pve.hits+((k.he&&k.he.n)||0);t.by[p.cls]=(t.by[p.cls]||0)+k.casts;(t.names=t.names||{})[p.cls+'|'+p.name]=1;t.who=Math.max.apply(null,Object.keys(t.by).map(function(c){return Object.keys(t.names).filter(function(n){return n.indexOf(c+'|')===0}).length}))}})})});
   var owner={};Object.keys(tot).forEach(function(sk){var last=sk.replace(/^.*\./,''),nm=DZCL.filter(function(c){return last.indexOf(c)>=0})[0],t=tot[sk];
     if(nm){owner[sk]=nm;return}
     if(!t.act||/^(Potion|Bandage|Food|Water|Sprint|Dodge|MultiJump|Teleport|Trinket|Leap|SpendCharges)/.test(last))return;
-    var cs=Object.keys(t.by);if(cs.length<2||t.all<10)return;var top=cs.sort(function(a,b){return t.by[b]-t.by[a]})[0];if(t.by[top]/t.all>=0.9)owner[sk]=top});
+    var cs=Object.keys(t.by);if(cs.length<2||t.all<10||(t.who||0)<2)return;var top=cs.sort(function(a,b){return t.by[b]-t.by[a]})[0];if(t.by[top]/t.all>=0.9)owner[sk]=top});
   var fbl=[];
-  var res0=ent.filter(function(e){var o=owner[e.skill];if(!o||e.cls===o)return false;if(e.sw&&e.sw.from===o)return false;if(e.fb&&e.fb.n===e.fb.tot){e.owner=o;fbl.push(e);return false}return true}).map(function(e){e.owner=owner[e.skill];return e}).sort(function(a,b){return b.casts-a.casts});
+  var res0=ent.filter(function(e){var o=owner[e.skill];if(!o||e.cls===o)return false;if(e.sw&&e.sw.from===o)return false;var st=dzStretch(e.d,e.p);if(st&&st[e.skill]!=null){if(!st[e.skill])return false;e.casts=st[e.skill]}if(e.fb&&e.fb.n===e.fb.tot){e.owner=o;fbl.push(e);return false}return true}).map(function(e){e.owner=owner[e.skill];return e}).sort(function(a,b){return b.casts-a.casts});
   res0.info={casts:ent.reduce(function(a,e){return a+e.casts},0),skills:Object.keys(tot).length,owned:Object.keys(owner).map(function(sk){var t=tot[sk];return {name:skName(sk),owner:owner[sk],total:t.all,share:t.all?(t.by[owner[sk]]||0)/t.all:1,byName:DZCL.some(function(c){return sk.replace(/^.*\./,'').indexOf(c)>=0})}}).sort(function(x,y){return y.total-x.total})};
   res0.fallback=fbl;
   return res0;
@@ -3473,10 +3481,6 @@ function dzChecks(g,bugs){
   add({id:'owner',proof:function(){var i=wc.info;return '<p class="note" style="margin:0 0 8px">No problem found. Checked '+num(i.casts)+' casts of '+i.skills+' skills. An owner could be worked out for '+i.owned.length+' of them, listed here. Skills with no clear owner, such as consumables and movement skills shared by every class, are not checked.</p>'+dzList(i.owned.slice(0,15),[['Skill',function(x){return esc(x.name)}],['Belongs to',function(x){return clsPlain(x.owner)}],['How known',function(x){return x.byName?'Named in the skill id':'Cast almost only by this class'}],['Casts by owner',function(x){return num(100*x.share,0)+'% of '+num(x.total)}]])+fbH()},grp:'Abilities',title:'Skills cast by the wrong class',target:'None. Every skill is cast only by the class that owns it',status:wc.length?'fail':'pass',
     sum:wc.length?wc.slice(0,3).map(function(e){return e.cls+' '+e.p+' cast '+e.name+' ('+e.owner+' skill) x'+e.casts}).join(', ')+(wc.length>3?' and '+(wc.length-3)+' more':''):'Every cast came from the class that owns the skill.'+((wc.fallback||[]).length?' '+wc.fallback.reduce(function(a,e){return a+e.casts},0)+' casts were fallback attacks while Taunted and are not counted.':''),
     ev:function(){return dzList(wc,[['Build',function(e){return esc(e.bd)}],['Match',function(e){return e.id?'<a class="plink" href="#match-'+esc(e.id)+'">'+esc(e.mt)+'</a>':esc(e.mt)}],['Player',function(e){return esc(e.p)}],['Cast by',function(e){return clsPlain(e.cls)}],['Skill',function(e){return esc(e.name)}],['Belongs to',function(e){return clsPlain(e.owner)}],['Casts',function(e){return num(e.casts)}],['Hits',function(e){return num(e.hits)}]])+'<p class="note">The owner is the class named in the skill id, or for damage and healing skills the class that makes at least 90% of its casts. Consumables and movement skills are not checked. Casts made while Taunted are explained, not counted. Open the skill on Skill balance for the cast sequence.</p>'+fbH()}});
-  var skillRows=rows.filter(function(a){return a.kind==='Skillshot'&&a.casts>=5&&a.att===0});
-  add({id:'ss0',proof:function(){var ss=rows.filter(function(a){return a.kind==='Skillshot'}).sort(function(a,b){return b.casts-a.casts});return '<p class="note" style="margin:0 0 8px">No problem found. Every skillshot below reports attempts, so its accuracy can be measured.</p>'+dzList(ss,[['Class',function(a){return clsPlain(a.cls)}],['Skill',function(a){return esc(a.name)}],['Casts',function(a){return num(a.casts)}],['Attempts',function(a){return num(a.att)}],['Landed',function(a){return num(a.lan)}],['Accuracy',function(a){return a.acc==null?'-':num(a.acc,0)+'%'}]])},grp:'Abilities',title:'Skillshots that report no attempts',target:'None',status:skillRows.length?'fail':'pass',
-    sum:skillRows.length?skillRows.map(function(a){return a.cls+' '+a.name}).join(', '):'None found.',
-    ev:function(){return dzList(skillRows,[['Class',function(a){return clsPlain(a.cls)}],['Skill',function(a){return esc(a.name)}],['Casts',function(a){return num(a.casts)}],['Hits',function(a){return num(a.hits)}]])+'<p class="note">With no attempts the accuracy cannot be measured and the hits may be missing from the skill.</p>'}});
   var rt=rows.filter(function(a){return a.cda>0&&a.cdN>=3}),off=function(a){return Math.abs(a.cdp/a.cda-S.med)/S.med*100},cdOff=rt.filter(function(a){return off(a)>=DZT.cdWarn}).sort(function(a,b){return off(b)-off(a)});
   add({id:'cd',grp:'Abilities',title:'Cooldowns against authored values',target:'Applied cooldown at the typical ratio, within '+DZT.cdWarn+'% (fail at '+DZT.cdFail+'%)',needs:0,
     status:!rt.length?'info':cdOff.some(function(a){return off(a)>=DZT.cdFail})?'fail':cdOff.length?'warn':'pass',
@@ -3564,7 +3568,7 @@ function viewDzScore(){
   var h='<div class="panel" style="display:flex;gap:14px;align-items:center;flex-wrap:wrap"><h2 style="margin:0">Build scorecard</h2><label class="chk">Build <select data-dzs="sb">'+B.slice().reverse().map(function(x){return '<option value="'+esc(x.key)+'"'+(x.key===key?' selected':'')+'>'+esc(dzBLabel(x))+'</option>'}).join('')+'</select></label>'+
     '<span class="note" style="margin:0">'+g.docs.length+' match'+(g.docs.length===1?'':'es')+', '+g.players+' player entries'+(pg?'. Compared with '+esc(dzBLabel(pg)):'. There is no earlier build to compare with')+'.</span>'+dzXsBox(g.docs)+'</div>';
   h+='<div class="kpis">'+[['pass','Pass'],['warn','Warn'],['fail','Fail'],['low','Low sample']].map(function(x){return '<div class="kpi"><b>'+cnt[x[0]]+'</b><small>'+x[1]+'</small></div>'}).join('')+'</div>';
-  if(g.docs.length<DZT.minMatches)h+='<div class="panel"><p class="note" style="margin:0">This build has '+g.docs.length+' match'+(g.docs.length===1?'':'es')+'. Checks that depend on averages need '+DZT.minMatches+' and show Low sample until then. Checks on data quality, such as skillshots with no attempts, are exact and always shown.</p></div>';
+  if(g.docs.length<DZT.minMatches)h+='<div class="panel"><p class="note" style="margin:0">This build has '+g.docs.length+' match'+(g.docs.length===1?'':'es')+'. Checks that depend on averages need '+DZT.minMatches+' and show Low sample until then. Checks on data quality, such as casts by the wrong class, are exact and always shown.</p></div>';
   var sorted=cur.slice().sort(function(a,b){return dzOrder(a)-dzOrder(b)}),last='';
   h+='<div class="panel scroll sct"><table><thead><tr>'+['Result','Check','What was found','Target','Previous build'].map(dzTh).join('')+'<th scope="col"></th></tr></thead><tbody>'+sorted.map(function(c){
     var st=shown(c),t=DZS[st],pc=pm[c.id],ps=pc?(pc.low?'low':pc.status):null,open=!!dz.ex[c.id];
@@ -3615,7 +3619,7 @@ function viewDzOverview(G){
    Raw logs and crash files are read in the browser and never uploaded. Only the finished analysis can be saved. */
 var viewReports = (function () {
   var BR = window.BR;
-  var br = { items: [], busy: '', err: '', res: null, saved: null, openKey: {}, sevOn: { critical: 1, high: 1, medium: 1, low: 0, info: 0 }, area: '', q: '', allChecks: false, more: 0, title: '', msg: '', drag: false, docs: {}, meta: {}, docBusy: '', skipped: [], opt: { useLedgers: true, forcePdb: false } };
+  var br = { items: [], busy: '', err: '', res: null, saved: null, openKey: {}, sevOn: { critical: 1, high: 1, medium: 1, low: 0, info: 0 }, area: '', q: '', allChecks: false, more: 0, showIgn: false, title: '', msg: '', drag: false, docs: {}, meta: {}, docBusy: '', skipped: [], opt: { useLedgers: true, forcePdb: false } };
   var SEVL = { critical: 'Critical', high: 'High', medium: 'Medium', low: 'Low', info: 'Info' };
   var AREAL = { crash: 'Crash', blueprint: 'Blueprint', gameplay: 'Gameplay', data: 'Data tables', audio: 'Audio', network: 'Network', art: 'Art and assets', animation: 'Animation', vfx: 'Effects', ui: 'UI', performance: 'Performance', assets: 'Streaming', other: 'Other' };
   var STL = { open: 'Open', devs: 'With devs', fixed: 'Fixed', ignored: 'Ignored' };
@@ -3753,6 +3757,7 @@ var viewReports = (function () {
     var o = br.openKey[key] != null ? br.openKey[key] : def;
     return '<details class="cdet" data-brk="' + key + '"' + (o ? ' open' : '') + '><summary><strong>' + title + '</strong></summary>' + body + '</details>';
   }
+  function hidden(key) { var r = bugRec(key); return !br.showIgn && !!r && r.s === 'ignored'; }
   function crashKey(c) { return 'cr:' + String(c.hash || c.guid || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 16); }
 
   /* the files the reader needs, what each unlocks, and how each uploaded file checks out */
@@ -3805,7 +3810,7 @@ var viewReports = (function () {
     /* crashes */
     if (res.crashes && res.crashes.length) {
       var groups = {}; res.crashes.forEach(function (c) { var k = c.hash || c.guid; (groups[k] = groups[k] || []).push(c); });
-      h += '<div class="panel"><h2 style="margin:0 0 4px">Crashes</h2><p class="note" style="margin:0 0 6px">One card per distinct crash. Read the cause and the fix; the stack and evidence are folded underneath.</p>' + Object.keys(groups).map(function (k, gi) {
+      h += '<div class="panel"><h2 style="margin:0 0 4px">Crashes</h2><p class="note" style="margin:0 0 6px">One card per distinct crash. Read the cause and the fix; the stack and evidence are folded underneath.</p>' + Object.keys(groups).filter(function (k) { return !hidden(crashKey(groups[k][0])); }).map(function (k, gi) {
         var g = groups[k], c = g[0], inf = c.info || {}, d = c.dump, cz = c.cause, fk = 'cg:' + k;
         var h3 = function (t) { return '<h3 style="margin:10px 0 4px;font-size:14px">' + t + '</h3>'; }, ul = function (l, tag) { return '<' + tag + ' style="margin:0;padding-left:20px">' + l.map(function (v) { return '<li style="overflow-wrap:anywhere">' + esc(v) + '</li>'; }).join('') + '</' + tag + '>'; };
         var x = '<details class="cdet" data-brk="' + esc(fk) + '"' + ((br.openKey[fk] != null ? br.openKey[fk] : !gi) ? ' open' : '') + '><summary><span class="tag err brsev">' + esc(c.type || 'Crash') + '</span> <strong>' + esc(String(c.error || '').replace(/^Unhandled Exception: /, '')) + '</strong> <span class="note" style="margin:0">' + g.length + ' time' + (g.length === 1 ? '' : 's') + '</span></summary>';
@@ -3837,12 +3842,12 @@ var viewReports = (function () {
     }
 
     /* findings */
-    var rest = res.findings.filter(function (f) { return f.area !== 'crash' || !(res.crashes || []).length; });
+    var rest = res.findings.filter(function (f) { return !hidden(f.key) && (f.area !== 'crash' || !(res.crashes || []).length); });
     var areas = {}; rest.forEach(function (f) { areas[f.area] = (areas[f.area] || 0) + 1; });
     var q = br.q.toLowerCase(), list = rest.filter(function (f) { return br.sevOn[f.sev] && (!br.area || f.area === br.area) && (!q || (f.title + ' ' + (f.det || []).map(function (d) { return d.k; }).join(' ') + ' ' + (f.samples || []).join(' ')).toLowerCase().indexOf(q) >= 0); });
-    if (rest.length || !(res.crashes || []).length) {
+    if (rest.length || !(res.crashes || []).length || res.findings.some(function (f) { var r = bugRec(f.key); return r && r.s === 'ignored'; })) {
     h += '<div class="panel"><h2 style="margin:0 0 4px">Findings</h2><p class="note" style="margin:0">Each distinct log problem once, with how often it happened, what it breaks, and what the match data says about it. Low and info are hidden until you tick them.</p><div class="brflt">' + SEV.map(function (k) { return '<label class="chk"><input type="checkbox" data-brsev="' + k + '"' + (br.sevOn[k] ? ' checked' : '') + '> ' + SEVL[k] + ' (' + rest.filter(function (f) { return f.sev === k; }).length + ')</label>'; }).join('') +
-      '<label class="chk">Area <select data-brarea="1"><option value="">All</option>' + Object.keys(areas).sort().map(function (a) { return '<option value="' + esc(a) + '"' + (br.area === a ? ' selected' : '') + '>' + esc(AREAL[a] || a) + ' (' + areas[a] + ')</option>'; }).join('') + '</select></label><input type="search" id="brQ" placeholder="Search findings" aria-label="Search findings" value="' + esc(br.q) + '"></div>';
+      '<label class="chk">Area <select data-brarea="1"><option value="">All</option>' + Object.keys(areas).sort().map(function (a) { return '<option value="' + esc(a) + '"' + (br.area === a ? ' selected' : '') + '>' + esc(AREAL[a] || a) + ' (' + areas[a] + ')</option>'; }).join('') + '</select></label><label class="chk"><input type="checkbox" data-brign="1"' + (br.showIgn ? ' checked' : '') + '> Show ignored</label><input type="search" id="brQ" placeholder="Search findings" aria-label="Search findings" value="' + esc(br.q) + '"></div>';
     var cap = 60 + br.more * 100;
     h += list.length ? list.slice(0, cap).map(function (f) { return findingHtml(res, f); }).join('') + (list.length > cap ? '<p style="margin:10px 0 0"><button class="btn ghost" type="button" data-brmore="1">Show more (' + (list.length - cap) + ' left)</button></p>' : '') : '<p class="note">' + (rest.length ? 'Nothing matches these filters.' : res.findings.length ? 'Nothing besides the crashes above.' : 'No problems found in these files.') + '</p>';
     h += '</div>';
@@ -3880,6 +3885,7 @@ var viewReports = (function () {
     if (t.id === 'brFile' || t.id === 'brDir') { var fl = [].slice.call(t.files || []).map(function (f) { return { file: f, path: f.webkitRelativePath || f.name }; }); t.value = ''; ingest(fl); return; }
     if (t.dataset && t.dataset.brsev) { br.sevOn[t.dataset.brsev] = t.checked; br.more = 0; render(); return; }
     if (t.dataset && t.dataset.brarea !== undefined) { br.area = t.value; br.more = 0; render(); return; }
+    if (t.dataset && t.dataset.brign) { br.showIgn = t.checked; render(); return; }
     if (t.dataset && t.dataset.brchk) { br.allChecks = t.checked; render(); return; }
     if (t.dataset && t.dataset.bropt) { br.opt[t.dataset.bropt] = t.checked; run(); return; }
     if (t.dataset && t.dataset.brrole !== undefined) { br.items.forEach(function (i) { if (i.key === t.dataset.brrole) i.forceRole = t.value; }); run(); }
@@ -3899,7 +3905,7 @@ var viewReports = (function () {
     if (t.dataset.bropen) { openSaved(t.dataset.bropen); return; }
     if (t.dataset.brmore) { br.more++; render(); return; }
     if (t.dataset.brcopy && br.res) {
-      var k2 = t.dataset.brcopy, only = k2 === 'all' ? function (f) { return br.sevOn[f.sev]; } : function (f) { return f.key === k2; };
+      var k2 = t.dataset.brcopy, only = k2 === 'all' ? function (f) { return br.sevOn[f.sev] && !hidden(f.key); } : function (f) { return f.key === k2; };
       copyText(BR.toText(br.res, only), function (m) { br.msg = m; render(); }); return;
     }
     if (t.dataset.brdl && br.res) { var base = (br.res.title || br.title || 'bug-report').replace(/[^a-z0-9]+/gi, '-').toLowerCase().replace(/^-|-$/g, '') || 'bug-report'; if (t.dataset.brdl === 'txt') download(base + '.txt', BR.toText(br.res), 'text/plain'); else download(base + '.json', JSON.stringify(br.res), 'application/json'); }
