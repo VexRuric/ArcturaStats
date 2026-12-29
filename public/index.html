@@ -1127,6 +1127,15 @@ function dataPanel(){
   var pr=bulkIds('practice'),su=bulkIds('summary'),al=bulkIds('all');
   return '<div class="panel"><h2>Clear logs</h2><p class="note" style="margin-top:0">Deleting removes the stored match for everyone and cannot be undone. Events keep their name but lose the deleted matches. Each button asks you to click twice.</p><div style="display:flex;gap:10px;flex-wrap:wrap">'+confirmBtn('practice','Delete practice matches vs bots',pr)+confirmBtn('summary','Delete imported summaries',su)+confirmBtn('all','Delete ALL matches',al,true)+'</div><p class="note">Pick individual matches on the Matches tab.</p></div>';
 }
+/* a check that stayed quiet for this many builds in a row is put away until it shows up again */
+var BUG_QUIET=3;
+/* builds: the build of every match, oldest first; seen: the builds that show the problem */
+function bugLife(builds,seen){
+  var at=seen.map(function(h){return builds.indexOf(h)}).filter(function(i){return i>=0}).sort(function(a,b){return a-b}),n=builds.length,last=at[at.length-1];
+  if(!at.length)return '';
+  if(last<n-BUG_QUIET)return 'quiet';
+  return at.some(function(i,j){return j&&i-at[j-1]>BUG_QUIET&&at[j-1]<n-BUG_QUIET})?'back':'';
+}
 var bugFilter='active',bugMsg='',lastBugs=[],lastBugPanel='',lastBugCount=0;
 function bugNewestBuild(){var n=null;everyMatch().forEach(function(m){if(m.doc.ledger&&(!n||playedAt(m.doc)>playedAt(n.doc)))n=m});return n?((n.doc.meta||{}).skillsHash||''):''}
 function bugWho(a){var u=[];a.forEach(function(x){if(u.indexOf(x)<0)u.push(x)});return u.slice(0,6).join(', ')+(u.length>6?' and '+(u.length-6)+' more':'')}
@@ -1294,11 +1303,14 @@ function viewAdmin(part){
   })();
   var nh=Object.keys(T.humans).length;
   var ov='<div class="kpis"><div class="kpi"><b>'+T.matches+'</b><small>Matches</small></div><div class="kpi"><b>'+num(T.mins/60,1)+'</b><small>Hours logged</small></div><div class="kpi"><b>'+nh+'</b><small>Human players</small></div><div class="kpi"><b>'+Object.keys(T.bots).length+'</b><small>Bot names seen</small></div><div class="kpi"><b>'+num(T.dmg)+'</b><small>Player damage</small></div><div class="kpi"><b>'+num(T.kills)+' / '+num(T.deaths)+'</b><small>Kills / deaths</small></div></div>';
-  var SEV={High:0,Medium:1,Low:2},STL={open:'Open',devs:'With devs',fixed:'Fixed',ignored:'Ignored'},cnt={open:0,devs:0,fixed:0,ignored:0};
+  var SEV={High:0,Medium:1,Low:2},STL={open:'Open',devs:'With devs',fixed:'Fixed',ignored:'Ignored',quiet:'Not seen lately'},cnt={open:0,devs:0,fixed:0,ignored:0,quiet:0};
   bl.sort(function(a,b){return (SEV[a.sev]-SEV[b.sev])||String(a.mn).localeCompare(String(b.mn))});
-  bl.forEach(function(b){b.s=(bugs[b.key]&&bugs[b.key].s)||'open';if(cnt[b.s]==null)b.s='open';cnt[b.s]++});
   var msById={};ms.forEach(function(m){msById[m.id]=m});
   var bHash=function(id){var m=msById[id];return m?((m.doc.meta||{}).skillsHash||''):''};
+  var builds=[];ms.filter(function(m){var k=buildKey(m.doc);return k&&!offBuilds[k]&&!/^MOCK/i.test(m.doc.name||'')}).sort(function(a,b){return playedAt(a.doc)-playedAt(b.doc)}).forEach(function(m){var h=bHash(m.id);if(h&&builds.indexOf(h)<0)builds.push(h)});
+  var seenIn={};bl.forEach(function(b){if(b.m)(seenIn[b.id]||(seenIn[b.id]=[])).push(bHash(b.m))});
+  bl.forEach(function(b){b.s=(bugs[b.key]&&bugs[b.key].s)||'open';if(cnt[b.s]==null)b.s='open';
+    var life=b.m?bugLife(builds,seenIn[b.id]):'';if(life==='quiet'&&(b.s==='open'||b.s==='devs'))b.s='quiet';b.back=life==='back';cnt[b.s]++});
   var newest=null;ms.forEach(function(m){if(m.doc.ledger&&(!newest||playedAt(m.doc)>playedAt(newest.doc)))newest=m});
   var newestHash=newest?bHash(newest.id):'',seenBy={},inNewest={};
   bl.forEach(function(b){if(!b.m||!msById[b.m])return;var t=playedAt(msById[b.m].doc),o=seenBy[b.id];if(!o||t>o.t)seenBy[b.id]={t:t,h:bHash(b.m),m:b.m};
@@ -1311,17 +1323,18 @@ function viewAdmin(part){
     if(b.s==='fixed'&&rec&&rec.at&&ls.t>rec.at)tag='<span class="tag err">Seen again after fixed</span>';
     else if(newest&&b.inNew)tag='<span class="tag warn">In newest build</span>';
     else if(newest)tag='<span class="tag ok">Not in newest build</span>';
+    if(b.back)tag+=' <span class="tag err">Came back</span>';
     return '<strong>'+esc(ls.h||'No build')+'</strong><br><span class="note" style="margin:0">'+esc(new Date(ls.t).toLocaleDateString(undefined,{month:'short',day:'numeric'}))+'</span><br>'+tag;
   }
   function bugClosed(b){var rec=bugs[b.key];if(!rec||b.s==='open')return '';
     return '<br><span class="note" style="margin:4px 0 0;font-size:12px">'+esc(STL[b.s])+(rec.n?' by '+esc(rec.n):'')+', '+esc(bugDate(rec.at))+(rec.b?', newest build then '+esc(rec.b):'')+'</span>'}
   lastBugs=bl;lastBugCount=cnt.open+cnt.devs;
-  var shown=bl.filter(function(b){return (bugFilter==='all'&&b.s!=='ignored')||(bugFilter==='active'?(b.s==='open'||b.s==='devs'):b.s===bugFilter)});
+  var shown=bl.filter(function(b){return (bugFilter==='all'&&b.s!=='ignored'&&b.s!=='quiet')||(bugFilter==='active'?(b.s==='open'||b.s==='devs'):b.s===bugFilter)});
   function bugBtn(b,s,l,pri){return '<button class="btn'+(pri?'':' ghost')+'" type="button" data-aop="bug:'+esc(b.key)+'|'+s+'">'+l+'</button>'}
-  function bugActs(b){return b.s==='open'?bugBtn(b,'devs','Send to devs',1)+' '+bugBtn(b,'ignored','Ignore'):b.s==='devs'?bugBtn(b,'fixed','Mark fixed',1)+' '+bugBtn(b,'open','Reopen'):bugBtn(b,'open','Reopen')}
+  function bugActs(b){return b.s==='open'?bugBtn(b,'devs','Send to devs',1)+' '+bugBtn(b,'ignored','Ignore'):b.s==='devs'?bugBtn(b,'fixed','Mark fixed',1)+' '+bugBtn(b,'open','Reopen'):b.s==='quiet'?bugBtn(b,'fixed','Mark fixed',1)+' '+bugBtn(b,'ignored','Ignore'):bugBtn(b,'open','Reopen')}
   function bth(l){return '<th scope="col"><button type="button" disabled>'+l+'</button></th>'}
-  var bg='<div class="panel"><h2>Bugs ('+cnt.open+' open, '+cnt.devs+' with devs)</h2><p class="note" style="margin-top:0">Problems and missing data found in the stored combat logs. Send a bug to the devs to track it, then mark it fixed once a new build shows it is gone. Last seen is the newest match that still shows the problem and the build it ran on. Fixed bugs record who closed them and when, and show a red tag if the problem turns up again in a match played after that.</p>'+
-    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">'+[['active','Active ('+(cnt.open+cnt.devs)+')'],['open','Open ('+cnt.open+')'],['devs','With devs ('+cnt.devs+')'],['fixed','Fixed ('+cnt.fixed+')'],['ignored','Ignored ('+cnt.ignored+')'],['all','All ('+(bl.length-cnt.ignored)+')']].map(function(f){return '<button class="btn'+(bugFilter===f[0]?'':' ghost')+'" type="button" data-bugf="'+f[0]+'" aria-pressed="'+(bugFilter===f[0])+'">'+f[1]+'</button>'}).join('')+(cnt.devs?'<button class="btn ghost" type="button" data-bugcopy="1">Copy dev report</button>':'')+'</div>'+
+  var bg='<div class="panel"><h2>Bugs ('+cnt.open+' open, '+cnt.devs+' with devs)</h2><p class="note" style="margin-top:0">Problems and missing data found in the stored combat logs. Send a bug to the devs to track it, then mark it fixed once a new build shows it is gone. Last seen is the newest match that still shows the problem and the build it ran on. A check that has not shown up in the last '+BUG_QUIET+' builds moves to Not seen lately on its own, and comes back marked if it shows up again. Fixed bugs record who closed them and when, and show a red tag if the problem turns up again in a match played after that.</p>'+
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">'+[['active','Active ('+(cnt.open+cnt.devs)+')'],['open','Open ('+cnt.open+')'],['devs','With devs ('+cnt.devs+')'],['fixed','Fixed ('+cnt.fixed+')'],['ignored','Ignored ('+cnt.ignored+')'],['quiet','Not seen lately ('+cnt.quiet+')'],['all','All ('+(bl.length-cnt.ignored-cnt.quiet)+')']].map(function(f){return '<button class="btn'+(bugFilter===f[0]?'':' ghost')+'" type="button" data-bugf="'+f[0]+'" aria-pressed="'+(bugFilter===f[0])+'">'+f[1]+'</button>'}).join('')+(cnt.devs?'<button class="btn ghost" type="button" data-bugcopy="1">Copy dev report</button>':'')+'</div>'+
     (bugMsg?'<p class="note" role="status">'+esc(bugMsg)+'</p>':'')+
     (shown.length?'<div class="scroll bgt"><table><thead><tr>'+bth('Match')+bth('Affected')+bth('Last seen')+bth('Status')+'<th scope="col"></th></tr></thead><tbody>'+
       (function(){var gs=[],gi={};shown.forEach(function(b){var g=gi[b.id];if(!g){g=gi[b.id]={id:b.id,sev:b.sev,check:b.check,detail:b.detail,rows:[]};gs.push(g)}g.rows.push(b)});
@@ -3947,17 +3960,17 @@ function viewFlags(){
   var panel=function(title,sub,rows,none){return '<div class="panel"><h2 style="margin:0 0 4px">'+title+' ('+rows.length+')</h2><p class="note" style="margin:0 0 8px">'+sub+'</p>'+(rows.length?plainTable(['How bad','What is wrong','Where','']  ,rows.join('')):'<p class="note" style="margin:0">'+none+'</p>')+'</div>'};
   var crash=(viewReports.flagged?viewReports.flagged():[]).map(function(x){return row(x.tag,x.f.title,short(x.f.why||''),esc(x.title)+(x.st==='devs'?' <span class="tag warn">With devs</span>':''),go('reports','Open report',' data-bropen="'+esc(x.id)+'"'))});
   var at={};everyMatch().forEach(function(m){at[m.id]=playedAt(m.doc)});
-  var G={},order=[];bugs.filter(function(b){return b.s==='open'||b.s==='devs'}).forEach(function(b){var g=G[b.id];if(!g){g=G[b.id]={b:b,rows:[],devs:0,again:false};order.push(g)}g.rows.push(b);if(b.s==='devs')g.devs++;if(bugs.seenAgain(b))g.again=true});
+  var G={},order=[];bugs.filter(function(b){return b.s==='open'||b.s==='devs'}).forEach(function(b){var g=G[b.id];if(!g){g=G[b.id]={b:b,rows:[],devs:0,again:false};order.push(g)}g.rows.push(b);if(b.back)g.back=true;if(b.s==='devs')g.devs++;if(bugs.seenAgain(b))g.again=true});
   var rank={High:0,Medium:1,Low:2};order.sort(function(a,b){return rank[a.b.sev]-rank[b.b.sev]||b.rows.length-a.rows.length});
   var checkRow=function(g){var m=g.rows.filter(function(b){return b.m}).sort(function(a,b){return at[b.m]-at[a.m]});
     var where=m.slice(0,3).map(function(b){return '<a class="plink" href="#match-'+esc(b.m)+'">'+esc(b.mn)+'</a>'}).join('<br>')+(m.length>3?'<br><span class="note" style="margin:0">and '+(m.length-3)+' more</span>':m.length?'':'All matches');
-    return row('<span class="tag '+(g.b.sev==='High'?'err':g.b.sev==='Medium'?'warn':'')+'">'+g.b.sev+'</span>'+(g.again?'<br><span class="tag err">Back after fix</span>':'')+(g.devs?'<br><span class="note" style="margin:0">'+g.devs+' with devs</span>':''),g.b.check,g.b.detail,where,go('bugs','Review'))};
+    return row('<span class="tag '+(g.b.sev==='High'?'err':g.b.sev==='Medium'?'warn':'')+'">'+g.b.sev+'</span>'+(g.again?'<br><span class="tag err">Back after fix</span>':g.back?'<br><span class="tag err">Came back</span>':'')+(g.devs?'<br><span class="note" style="margin:0">'+g.devs+' with devs</span>':''),g.b.check,g.b.detail,where,go('bugs','Review'))};
   var fmt=function(g){return g.b.id.indexOf('fmt')===0};
   var bal=[],B=dzBuilds(),last=B[B.length-1];
   if(MB.doc===undefined)mbLoad().then(function(){render()});
   if(last)bal=dzChecks(last,bugs).filter(function(c){return !c.low&&(c.status==='fail'||c.status==='warn')}).sort(function(a,b){return dzOrder(a)-dzOrder(b)}).map(function(c){return row('<span class="tag '+DZS[c.status][1]+'">'+DZS[c.status][0]+'</span>',c.title,c.sum,esc(c.grp),go('score','Scorecard'))});
   return panel('Crashes and errors','From saved bug reports. Marking a problem Fixed or Ignored removes it from this list.',crash,'Nothing flagged. Drop a log or crash folder under Bug reports and save the report to see it here.')+
-    panel('Abilities and mechanics','Checks run on every stored match.',order.filter(function(g){return !fmt(g)}).map(checkRow),'No open match checks.')+
+    panel('Abilities and mechanics','Checks run on every stored match.'+(function(){var q={};bugs.forEach(function(b){if(b.s==='quiet')q[b.id]=1});var n=Object.keys(q).length;return n?' '+n+' not seen in the last '+BUG_QUIET+' builds '+(n===1?'is':'are')+' hidden; see Not seen lately under Match checks.':''})(),order.filter(function(g){return !fmt(g)}).map(checkRow),'No open match checks.')+
     panel('Balance','Scorecard fails and warnings for the newest build'+(last?' ('+esc(dzBLabel(last))+')':'')+'.',bal,'Nothing failing. Checks that need more matches are not listed.')+
     panel('Ledger format','The game changed what it writes, so some numbers on the site may be wrong or missing.',order.filter(fmt).map(checkRow),'The format has not changed.');
 }
