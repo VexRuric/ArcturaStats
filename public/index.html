@@ -214,9 +214,29 @@ function parseCSV(text){const rows=[];let row=[],f='',q=false;for(let i=0;i<text
 function hashText(s){let h1=0x811c9dc5,h2=5381;for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);h1^=c;h1=Math.imul(h1,16777619);h2=((h2<<5)+h2+c)|0}return 'm'+(h1>>>0).toString(16)+(h2>>>0).toString(16)+s.length.toString(16)}
 var CP_WORLD={North:[0,-150],South:[0,150],West:[-150,0],East:[150,0]};
 function posC(a){return (a||[]).map(function(q){return [Math.round(q[0]),Math.round(q[1]),Math.round(q[2]),q[3]?1:0]})}
+/* The game logs Aimed Shot damage with no skill name and records no accuracy for it. Its hits land 1 to 3 s after the cast, so they are credited back here.
+   Shots fired are the casts that paid the cost. Stops doing anything once the game records the hits itself. */
+var AIM={window:3.5,re:/(^|\.)AimedShot$/};
+function aimedShot(L){
+  var C=L.castLog,H=L.hitLog;if(!C||!C.names||!H||!H.cols)return;
+  var col=function(n){return H.cols.indexOf(n)},T=col('t'),A=col('attacker'),V=col('victim'),S=col('skill'),CR=col('crit'),HL=col('healthLost'),AB=col('absorbed');
+  var none=function(x){return !x||x==='None'};
+  (L.players||[]).forEach(function(p){
+    var k=(p.skills||[]).filter(function(k){return AIM.re.test(k.skill)})[0];if(!k||(k.pvp&&k.pvp.hits)||(k.pve&&k.pve.hits))return;
+    var at=C.rows.filter(function(r){return r[1]===p.id&&AIM.re.test(C.names[r[2]])}).map(function(r){return r[0]}),landed={};
+    var shot=function(t){var i=at.length-1;while(i>=0&&at[i]>t)i--;return i>=0&&t-at[i]<=AIM.window?i:-1};
+    H.rows.forEach(function(r){
+      if(r[A]!==p.id||!none(r[S]))return;var i=shot(r[T]);if(i<0)return;landed[i]=1;r[S]=k.skill;
+      var w=r[V]>=0?'pvp':'pve',o=k[w]||(k[w]={});o.hits=(o.hits||0)+1;if(r[CR])o.crits=(o.crits||0)+1;o.healthLost=(o.healthLost||0)+(r[HL]||0);o.absorbed=(o.absorbed||0)+(r[AB]||0);
+    });
+    [[L.kills,'pvp'],[L.mobKills,'pve']].forEach(function(x){(x[0]||[]).forEach(function(d){if(d.killer===p.id&&none(d.skill)&&shot(d.t)>=0){d.skill=k.skill;var o=k[x[1]]||(k[x[1]]={});o.kills=(o.kills||0)+1}})});
+    var fired=k.committed||0,a=k.accuracy;if(fired&&!(a&&a.attempts))k.accuracy={kind:'Skillshot',attempts:fired,landed:Math.min(Object.keys(landed).length,fired)};
+  });
+}
 function parseMatchLedger(text,fileName){
   var L;if(text&&typeof text==='object')L=text;else try{L=JSON.parse(text.replace(/^﻿/,''))}catch(e){throw new Error('Not a match ledger: invalid JSON.')}
   if(!L||!Array.isArray(L.players)||L.teamPoints==null)throw new Error('Not a match ledger: no players or teamPoints.');
+  aimedShot(L);
   var BUCKET=30,r1=function(v){return Math.round((+v||0)*10)/10},TM={},tm=function(k){return TM[k]||(TM[k]={kills:0,points:0,relics:0,carrierKills:0})};
   var byId={};L.players.forEach(function(p){byId[p.id]=p});
   var ENVK='Mob or environment',skl=function(x){x=String(x||'').replace(/^Aeon\.Ability\./,'');return x==='None'?'':x};
