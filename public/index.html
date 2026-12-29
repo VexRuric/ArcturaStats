@@ -258,7 +258,7 @@ function parseMatchLedger(text,fileName){
     var t=tiers[p.id]||{Easy:0,Medium:0,Hard:0};
     var tl=p.timeline,ci=tl&&tl.cols?{a:tl.cols.indexOf('pvpDmg'),b:tl.cols.indexOf('pveDmg')}:null;
     if(ci&&tl.rows){var a=[],per=Math.max(1,Math.round(BUCKET/(tl.binSec||10)));for(var i=0;i<n;i++){var sum=0;for(var j=i*per;j<(i+1)*per&&j<tl.rows.length;j++)sum+=(tl.rows[j][ci.a]||0)+(tl.rows[j][ci.b]||0);a.push(r1(sum))}if(a.some(Boolean))series[p.name]=a}
-    return{nsk:nsk,name:p.name,cls:p.class||'',team:p.team==null?-1:p.team,
+    return{nsk:nsk,talents:Array.isArray(p.talents)?p.talents.map(String).slice(0,60):null,name:p.name,cls:p.class||'',team:p.team==null?-1:p.team,
       dmg:r1(pvp+pveT),dmgP:r1(pvp),dmgM:r1(Math.max(0,pveT-boss)),dmgB:r1(boss),taken:r1(s.damageTaken),absorbed:r1((s.shieldAbsorbed||0)+(s.damageBlocked||0)+(s.blockedDamage||0)+(s.blocked||0)),mitP:r1(mp),mitM:r1(mm),mit:r1(s.damageMitigated||s.mitigated||s.mitigatedDamage||s.damageReduced||0),healRecv:r1(s.healReceived),heal:r1(s.pvpHeal),
       kills:s.kills||0,deaths:s.deaths||0,assists:s.assists||0,mobKills:s.mobKills||0,bossKills:bossK[p.id]||0,score:s.points||0,
       hits:hits,crits:s.crits||0,maxHit:0,
@@ -2151,6 +2151,13 @@ function viewBreakdown(id,d){
   return h;
 }
 document.addEventListener('change',function(e){var id=e.target.id;if(id==='bkPlayer'){bk.player=e.target.value;render()}else if(id==='bkMetric'){bk.metric=e.target.value;render()}});
+/* Shown only for matches whose ledger lists talents; the game does not write them yet */
+function talentPanel(rows){
+  if(!rows.some(function(r){return r.talents}))return '';
+  return '<div class="panel"><h2>Talents</h2>'+plainTable(['Player','Class','Talents taken'],rows.map(function(r){
+    var t=!r.talents?'<span class="note" style="margin:0">Not recorded</span>':r.talents.length?r.talents.map(function(x){return '<span class="tag" title="'+esc(x)+'">'+esc(x.replace(/^Aeon\.Talent\./,'').replace(/\./g,' '))+'</span>'}).join(' '):'None';
+    return '<tr><td style="text-align:left">'+esc(r.name)+'</td><td style="text-align:left">'+(r.cls?clsPlain(r.cls):'-')+'</td><td style="text-align:left;white-space:normal">'+t+'</td></tr>'}).join(''))+'</div>';
+}
 function viewMatch(id){
   var m=everyMatch().filter(function(x){return x.id===id})[0];
   if(!m)return '<div><h1>Match not found</h1></div>'+empty('No match with that id','It may have been removed, or it is still loading.');
@@ -2194,6 +2201,7 @@ function viewMatch(id){
     {k:'ovp',g:'Healing',l:'Overheal',tip:'Share of healing wasted on targets that were already full',f:function(r){return r.ovp<0?'-':'<span title="'+num(ovInfo(r).over)+' wasted of '+num(r.hlE+ovInfo(r).over)+' healing power"'+(r.ovp>=40?' style="color:#d19a1f;font-weight:700"':'')+'>'+ovTxt(r.ovp)+'</span>'}}
   ],rows,null,function(r){return TEAMS[r.team]?'--tc:'+TEAMS[r.team].col:''})+
     '<p class="note">Click a heading to sort. A: assists (estimated). Resisted: damage their defences took off your hits. Blocked: damage your own shields and blocks stopped. Overheal: healing wasted on full health.</p></div>';
+  st+=talentPanel(rows);
   st+=objPanel(d,(d.players||[]).filter(function(p){return !(hideBots&&isBot(p.name))}));
   st+=ratingNote();
   var tabs=[['stats','Stats &amp; accolades']];if(canDesign)tabs.push(['break','Breakdown']);if(d.ledger)tabs.push(['map','Heat map']);tabs.push(['graphs','Graphs']);if(canDesign&&anaHas(d))tabs.push(['analysis','Analysis']);tabs.push(['log','Event log']);
