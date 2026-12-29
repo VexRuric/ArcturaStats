@@ -226,7 +226,7 @@ function parseMatchLedger(text,fileName){
   (L.kills||[]).forEach(function(k){var q=at(k.victim,k.t,true)||at(k.victim,k.t,false);
     lg({t:k.t,k:'kill',a:nmk(k.killer),b:nm(k.victim),team:tmOf(k.killer),sk:skl(k.skill)},q);
     lg({t:k.t,k:'death',a:nmk(k.killer),b:nm(k.victim),team:tmOf(k.victim)},q)});
-  (L.mobKills||[]).forEach(function(m){lg({t:m.t,k:'mob',a:nm(m.killer),team:tmOf(m.killer),tier:m.tier},at(m.killer,m.t,false))});
+  (L.mobKills||[]).forEach(function(m){lg({t:m.t,k:'mob',a:nm(m.killer),team:tmOf(m.killer),tier:m.tier,mx:m.pos?r1(m.pos[0]/100):undefined,my:m.pos?r1(m.pos[1]/100):undefined},at(m.killer,m.t,false))});
   (L.bossKills||[]).forEach(function(b){lg({t:b.t,k:'boss',a:nm(b.killer),team:tmOf(b.killer)},at(b.killer,b.t,false))});
   (L.relicEvents||[]).forEach(function(e){lg({t:e.t,k:'relic',a:nm(e.player),team:tmOf(e.player),ty:e.type,rt:e.relicTeam},at(e.player,e.t,false))});
   (L.controlPointEvents||[]).forEach(function(e){var w=CP_WORLD[e.controlPoint],f=(e.players||[])[0],q=w?[0,w[0],w[1]]:at(f,e.t,false);
@@ -1172,11 +1172,11 @@ function viewAdmin(part){
     var posBy={};(d.players||[]).forEach(function(q){if(q.pos&&q.pos.length)posBy[q.name]=q.pos});
     var posAt=function(nm,t){var a=posBy[nm],i,lo=null,hi=null;if(!a)return null;for(i=0;i<a.length;i++){if(a[i][0]<=t)lo=a[i];else{hi=a[i];break}}if(!lo&&!hi)return null;
       if(!lo)return {x:hi[1],y:hi[2],al:hi[3],d:hi[0]-t};if(!hi)return {x:lo[1],y:lo[2],al:lo[3],d:t-lo[0]};
-      var f=hi[0]>lo[0]?(t-lo[0])/(hi[0]-lo[0]):0;return {x:lo[1]+(hi[1]-lo[1])*f,y:lo[2]+(hi[2]-lo[2])*f,al:lo[3],d:Math.min(t-lo[0],hi[0]-t)}};
+      var f=hi[0]>lo[0]?(t-lo[0])/(hi[0]-lo[0]):0;return {near:[[lo[1],lo[2]],[hi[1],hi[2]]],x:lo[1]+(hi[1]-lo[1])*f,y:lo[2]+(hi[2]-lo[2])*f,al:lo[3],d:Math.min(t-lo[0],hi[0]-t)}};
     if(d.ledger&&Object.keys(posBy).length){
       (d.log||[]).forEach(function(e){if(e.k!=='kill'||!e.b)return;var v=posAt(e.b,e.t),a=posAt(e.a,e.t);
         if(v&&a&&v.d<=5&&a.d<=5){var dist=Math.hypot(a.x-v.x,a.y-v.y);if(dist>POSMAX.kill)posKill.push({m:m.id,mn:mtitle(d),t:e.a+' killed '+e.b+(e.sk?' with '+e.sk:'')+' from '+Math.round(dist)+' units away at '+dur(e.t)})}
-        if(v&&v.d<=5&&e.x!=null&&e.y!=null){var dl=Math.hypot(e.x-v.x,e.y-v.y);if(dl>POSMAX.loc)posKillLoc.push({m:m.id,mn:mtitle(d),t:e.b+' died at '+dur(e.t)+': event says ('+Math.round(e.x)+', '+Math.round(e.y)+'), sampled position is ('+Math.round(v.x)+', '+Math.round(v.y)+'), '+Math.round(dl)+' units apart'})}});
+        if(v&&v.d<=5&&e.x!=null&&e.y!=null){var dl=Math.min.apply(null,(v.near||[]).concat([[v.x,v.y]]).map(function(q){return Math.hypot(e.x-q[0],e.y-q[1])}));if(dl>POSMAX.loc)posKillLoc.push({m:m.id,mn:mtitle(d),t:e.b+' died at '+dur(e.t)+': event says ('+Math.round(e.x)+', '+Math.round(e.y)+'), sampled position is ('+Math.round(v.x)+', '+Math.round(v.y)+'), '+Math.round(dl)+' units apart'})}});
       /* every event with x,y: the kill and death pair, NPC (mob and boss) kills, control points and relics. NPCs have no track of their own, so a mob kill is checked against the killer and the camps. The ledger has no z. */
       var okN=function(v){return typeof v==='number'&&isFinite(v)},pairK={},pairD={};
       (d.log||[]).forEach(function(e){var ev=e.k;if(ev!=='kill'&&ev!=='death'&&ev!=='mob'&&ev!=='boss'&&ev!=='cp'&&ev!=='relic')return;
@@ -1185,8 +1185,9 @@ function viewAdmin(part){
         if(e.x===0&&e.y===0&&ev!=='boss'&&ev!=='cp')posNoXY.push({m:m.id,mn:mtitle(d),t:lab+': position is exactly (0, 0), probably a default'});
         if(ev==='kill')pairK[e.t+'|'+e.b]=e;if(ev==='death')pairD[e.t+'|'+e.b]=e;
         var who=posAt(e.a,e.t);
-        if(ev==='mob'&&who&&who.d<=5){var dm=Math.hypot(who.x-e.x,who.y-e.y);if(dm>POSMAX.mob)posMob.push({m:m.id,mn:mtitle(d),t:lab+': the mob position ('+Math.round(e.x)+', '+Math.round(e.y)+') is '+Math.round(dm)+' units from the killer'})}
-        if(ev==='mob'&&typeof MAPCAMPS!=='undefined'){var bd=1e9;campsFor(m.doc).forEach(function(c){if(!e.tier||c[2]===e.tier){var q=Math.hypot(c[0]-e.x,c[1]-e.y);if(q<bd)bd=q}});if(bd>POSMAX.camp&&bd<1e9)posMob.push({m:m.id,mn:mtitle(d),t:lab+': '+Math.round(bd)+' units from the nearest '+(e.tier||'any')+' camp'})}
+        if(ev==='mob'&&e.mx!=null){
+          if(who&&who.al&&who.d<=5){var dm=Math.hypot(who.x-e.mx,who.y-e.my);if(dm>POSMAX.mob)posMob.push({m:m.id,mn:mtitle(d),t:lab+': the mob at ('+Math.round(e.mx)+', '+Math.round(e.my)+') was '+Math.round(dm)+' units from the killer'})}
+          if(campMob(e)){var bd=1e9;campsFor(m.doc).forEach(function(c){if(!e.tier||c[2]===e.tier){var q=Math.hypot(c[0]-e.mx,c[1]-e.my);if(q<bd)bd=q}});if(bd>POSMAX.camp&&bd<1e9)posMob.push({m:m.id,mn:mtitle(d),t:lab+': the mob was '+Math.round(bd)+' units from the nearest '+(e.tier||'any')+' camp'})}}
         if(ev==='boss'){var db=Math.hypot(e.x,e.y);if(db>POSMAX.obj)posObj.push({m:m.id,mn:mtitle(d),t:lab+': event at ('+Math.round(e.x)+', '+Math.round(e.y)+'), '+Math.round(db)+' units from the boss arena centre'})}
         if(ev==='cp'){var z=typeof MAPZONES!=='undefined'&&MAPZONES[e.cp];if(!z)posObj.push({m:m.id,mn:mtitle(d),t:lab+': unknown control point name'});else{var dz2=Math.hypot(e.x-z[0],e.y-z[1]);if(dz2>POSMAX.cp)posObj.push({m:m.id,mn:mtitle(d),t:lab+': event at ('+Math.round(e.x)+', '+Math.round(e.y)+'), '+Math.round(dz2)+' units from the point'})}}
         if(ev==='relic'&&who&&who.d<=5){var dr=Math.hypot(who.x-e.x,who.y-e.y);if(dr>POSMAX.obj)posObj.push({m:m.id,mn:mtitle(d),t:lab+': event position is '+Math.round(dr)+' units from the player'})}});
@@ -1223,19 +1224,20 @@ function viewAdmin(part){
     [0,1].forEach(function(t){if(tp[t]==null)return;var ps=0;pl.forEach(function(p){if(p.team===t)ps+=p.score||0});
       if(ps!==tp[t]){var df=tp[t]-ps;(df>0?ptsGap:ptsOver).push({m:m.id,mn:mtitle(d),t:'Team '+t+': team points '+tp[t]+', players add up to '+ps+' ('+(df>0?df+' point'+(df===1?'':'s')+' no player is credited for':(-df)+' more than the team has')+')'})}});
     var kills=(d.log||[]).filter(function(e){return e.k==='kill'}),byP=kills.filter(function(e){return e.a!=='Mob or environment'&&e.a!=='?'});
-    if(d.scoreEv&&d.scoreEv.n){var di=d.scoreEv.n.indexOf('DeathPoint'),ev=di<0?0:d.scoreEv.r.filter(function(r){return r[2]===di}).length;
+    var orbs=pl.some(function(p){return p.stats&&p.stats.orbsSecured>0});
+    if(!orbs&&d.scoreEv&&d.scoreEv.n){var di=d.scoreEv.n.indexOf('DeathPoint'),ev=di<0?0:d.scoreEv.r.filter(function(r){return r[2]===di}).length;
       var free=di<0?[]:d.scoreEv.r.filter(function(r){return r[2]===di}).map(function(r){return r[0]}),miss=byP.filter(function(e){var i=free.findIndex(function(t){return t-e.t>-1&&t-e.t<4});if(i<0)return true;free.splice(i,1);return false}).map(function(e){return e.a+' killed '+e.b+' at '+dur(e.t)});
       if(di>=0&&byP.length!==ev)noKillPts.push({m:m.id,mn:mtitle(d),t:byP.length+' player kill'+(byP.length===1?'':'s')+' in the kill list, '+ev+' DeathPoint score event'+(ev===1?'':'s')+(ev<byP.length?': '+(byP.length-ev)+' kill'+(byP.length-ev===1?'':'s')+' earned no team points'+(miss.length?' ('+miss.slice(0,5).join(', ')+')':''):': '+(ev-byP.length)+' more point event'+(ev-byP.length===1?'':'s')+' than kills')})}
-    if(d.castLog&&d.castLog.r&&d.castLog.r.length<30000){var cn={};d.castLog.r.forEach(function(r){cn[r[1]]=(cn[r[1]]||0)+1});
+    if(d.castLog&&d.castLog.r&&d.castLog.r.length<30000){var cn={};d.castLog.r.forEach(function(r){if(!(r[3]>1))cn[r[1]]=(cn[r[1]]||0)+1});
       /* A cast without a commit spent nothing and started no cooldown, which is normal for a refused press. It is only a problem when the skill still took effect more often than it was paid for. */
       pl.forEach(function(p){(p.skills||[]).forEach(function(k){var att=k.acc&&k.acc.a;if(!(k.cm>0)||k.casts-k.cm<3||!(att>k.cm)||/AutoAttack$/.test(k.skill))return;
         cdSpam.push({m:m.id,mn:mtitle(d),t:p.name+' '+skName(k.skill)+': took effect '+att+' times but paid for only '+k.cm+' of '+k.casts+' casts'})})});
       pl.forEach(function(p,i){var st=p.stats&&p.stats.casts;if(st==null)return;var lg=cn[i]||0;if(lg!==st)castGap.push({m:m.id,mn:mtitle(d),t:p.name+': cast counter '+st+', cast log '+lg+' ('+Math.abs(lg-st)+(lg>st?' more rows in the log':' fewer rows in the log')+')'})})}});
   addIssue('ptsOver','Medium','Players earned more points than their team has',ptsOver,'The points on the players add up to more than the team total. That cannot be right: a point was given to a player but never reached the team (or a team event was dropped).');
   addIssue('ptsGap','Low','Team has points that no player is credited for',ptsGap,'The team total is higher than what its players earned. Objective points (camps, control points, relics) can go to the team by design, so confirm that each gap is meant. The ledger scoreCheck only compares team points with point types, so it cannot see this.');
-  addIssue('noKillPts','Medium','A player kill earned no team points (or points came without a kill)',noKillPts,'Every kill by a player should produce one DeathPoint score event for that team. Deaths to mobs, bosses and the environment are not counted here, since they score nothing. The counts differ, so a player kill was not scored or a point was awarded without a kill.');
+  addIssue('noKillPts','Medium','A player kill earned no team points (or points came without a kill)',noKillPts,'Every kill by a player should produce one DeathPoint score event for that team. Deaths to mobs, bosses and the environment are not counted here, since they score nothing. The counts differ, so a player kill was not scored or a point was awarded without a kill. Matches with point orbs are not checked, because points arrive when an orb is picked up.');
   addIssue('castGap','Low','Cast counter and cast log disagree',castGap,'A player stat says one number of casts and the cast log has another. Casts near the end of a match are the usual miss.');
-  addIssue('cdSpam','Medium','A skill took effect without paying its cost or cooldown',cdSpam,'The skill landed or missed more times than it was committed (a commit is what spends the resource and starts the cooldown), so some uses were free. Casting again and again until the resource runs out is normal and is not listed.');
+  addIssue('cdSpam','Medium','A skill shows more uses than were paid for',cdSpam,'The skill landed or missed more times than it was committed (a commit is what spends the resource and starts the cooldown), so some uses may have been free. Ask the devs whether the game counts an attempt for a use it refused. Casting again and again until the resource runs out is normal and is not listed.');
   var med=median(hits.map(function(x){return x.v})),outl=hits.filter(function(x){return hits.length>=3&&med>0&&x.v>3*med}).map(function(x){return {m:x.m,mn:x.d,t:x.n+' hit '+num(x.v,1)}});
   var crow=Object.keys(cls).map(function(k){var c=cls[k];c.dpm=c.dmg/c.mins;c.tpm=c.taken/c.mins;c.hpm=c.heal/c.mins;c.kdr=c.deaths?c.kills/c.deaths:c.kills;return c});
   var avg=crow.length?crow.reduce(function(s,c){return s+c.dpm},0)/crow.length:0;
@@ -1251,13 +1253,13 @@ function viewAdmin(part){
   var wcAll=dzWrongClass(ms.filter(function(m){return m.doc.ledger}).map(function(m){return m.doc}),ms.filter(function(m){return m.doc.ledger}).map(function(m){return m.id}));
   addIssue('wrongclass','Medium','A skill was cast by a class that does not own it',wcAll.map(function(e){return {m:e.id,mn:e.mt,t:e.p+' ('+e.cls+') cast '+e.name+', a '+e.owner+' skill, x'+e.casts}}),'The class is read from the skill id or from who normally casts it. A cast by another class means the game gave a class a skill it should not have, or attributed a cast to the wrong player. The cast sequence for the player is under Graphs, Skills, Sequence.');
   addIssue('commitHi','Low','A skill committed more than it was cast',commitHi,'Committed (resources spent) is higher than casts, which should not happen. The cast counter may not see every start of a charged or multi-step skill.');
-  addIssue('nokind','Low','A skill has no accuracy kind',noKind,'Every other skill reports an accuracy block or a kind such as Unset or Utility. These report neither, so their accuracy cannot be graded. ArcaneWall and Voidsnare do this.');
+  addIssue('nokind','Low','A skill has no accuracy kind',noKind,'Every other skill reports an accuracy block or a kind such as Unset or Utility. These report neither, so their accuracy cannot be graded. The game needs to say what kind each one is.');
   addIssue('noskill','Medium','A player dealt damage that none of their skills account for',noSkill,'What victims lost to this player (damageTakenFrom) is higher than the sum of the damage on the player\'s own skills, so some hits are not credited to any skill. Skills for those hits are missing from the skill list, or are not counted. Seen so far: multi-part skillshots (Warrior Leap, which deals a flat 300 to each enemy it lands on, and Hunter Aimed Shot) land damage but record 0 attempts and 0 hits, so the damage reaches the victim and the player total but no skill. The Likely source line names such skills.');
   addIssue('posKill','Medium','A kill happened with attacker and defender far apart',posKill,'The attacker and defender sampled positions at the kill time are more than '+POSMAX.kill+' units apart. Samples are 5 seconds apart, so a fast mover can add some distance, but this is well past what the skills reach. Either a position is wrong, the kill is credited to the wrong player, or the killing effect (a damage over time tick) outlived its caster.');
   addIssue('posKillLoc','Medium','A kill location does not match the defender position',posKillLoc,'The x, y on the kill event should be where the defender fell. It is more than '+POSMAX.loc+' units from the defender own position sample at that moment.');
   addIssue('posOob','High','A player position is outside the map',posOob,'A sample is more than '+POSMAX.bound+' units from the map centre. The map CPs sit about 150 out and normal play stays inside about 220.');
   addIssue('posNoXY','High','An event or position sample has no usable position',posNoXY,'Every kill, death, mob, boss, control point and relic event, and every 5 second player sample, needs a number for x and y or the heat map cannot place it. An exact (0, 0) on a kill, death, mob or relic is usually a default written when the position was not read. The ledger holds x and y only, so height (z) cannot be checked.');
-  addIssue('posMob','Medium','An NPC kill position does not fit the killer or the camps',posMob,'A mob kill event carries the position of the kill. It should be near the killer (mobs die to ranged hits, so some distance is normal) and inside a camp of the same tier. The camp check allows '+POSMAX.camp+' units, the killer check '+POSMAX.mob+'. The heat map places mob kills on a camp from this position.');
+  addIssue('posMob','Medium','An NPC kill position does not fit the killer or the camps',posMob,'Uses where the mob died. It should be within '+POSMAX.mob+' units of the killer (ranged hits and thrown rocks make some distance normal) and within '+POSMAX.camp+' units of a camp of the same tier. Matches stored before the mob position was kept are not checked until rebuilt.');
   addIssue('posObj','Medium','A boss, control point or relic position is off',posObj,'Boss events should sit within '+POSMAX.obj+' units of the arena centre, control point events within '+POSMAX.cp+' units of that point, and relic events within '+POSMAX.obj+' units of the player who did it.');
   addIssue('posPair','Medium','A kill and its death event disagree',posPair,'Each kill has a matching death event at the same time for the same victim, and both are logged where the victim fell. Either one is missing or the positions differ by more than '+POSMAX.pair+' unit.');
   addIssue('posDead','Medium','A dead player kept moving',posDead,'Two samples in a row with the player dead show a move of more than '+POSMAX.dead+' units. The position may follow a spectator camera or the alive flag may be wrong.');
@@ -3097,7 +3099,7 @@ function dzFallback(d,p,skill){
   cl.r.forEach(function(x){if(x[1]!==pi||x[2]!==si)return;tot++;var w=tn.filter(function(q){return x[0]>=q.t0-0.5&&x[0]<=q.t1+0.8})[0];if(w){n++;by[w.by]=1}});
   return n?{n:n,tot:tot,by:Object.keys(by)}:null;
 }
-/* casts of each class-named skill made during a stretch of another class, for players who changed class mid-match; null when the player never changed */
+/* the class played at each cast of each skill, for players who changed class mid-match; null when the player never changed */
 function dzStretch(d,name){
   var pi=-1,p=null;(d.players||[]).forEach(function(q,i){if(q.name===name){pi=i;p=q}});var L=d.castLog;if(!p||!L||!L.n||!L.r)return null;
   var cut=[],last='';(p.snap||[]).forEach(function(sn){var sg=sn.pr?dzSig(sn.pr):'';if(!sg||sg.indexOf('undefined')>=0||/^0(\/0)*$/.test(sg))return;if(sg!==last){cut.push(sn.t);last=sg}});if(cut.length<2)return null;
@@ -3105,7 +3107,7 @@ function dzStretch(d,name){
   var at=function(t){var i=0;while(i+1<cut.length&&cut[i+1]<=t)i++;return i},votes=cut.map(function(){return {}}),mine=L.r.filter(function(r){return r[1]===pi});
   mine.forEach(function(r){var c=cls(L.n[r[2]]);if(c){var v=votes[at(r[0])];v[c]=(v[c]||0)+1}});
   var of=votes.map(function(v){return Object.keys(v).sort(function(a,b){return v[b]-v[a]})[0]}),out={};
-  mine.forEach(function(r){var sk=L.n[r[2]],c=cls(sk);if(c){out[sk]=(out[sk]||0)+(of[at(r[0])]===c?0:1)}});
+  mine.forEach(function(r){var sk=L.n[r[2]];if(!(r[3]>1))(out[sk]=out[sk]||[]).push(of[at(r[0])])});
   return out;
 }
 function dzWrongClass(docs,ids){
@@ -3119,7 +3121,7 @@ function dzWrongClass(docs,ids){
     if(!t.act||/^(Potion|Bandage|Food|Water|Sprint|Dodge|MultiJump|Teleport|Trinket|Leap|SpendCharges)/.test(last))return;
     var cs=Object.keys(t.by);if(cs.length<2||t.all<10||(t.who||0)<2)return;var top=cs.sort(function(a,b){return t.by[b]-t.by[a]})[0];if(t.by[top]/t.all>=0.9)owner[sk]=top});
   var fbl=[];
-  var res0=ent.filter(function(e){var o=owner[e.skill];if(!o||e.cls===o)return false;if(e.sw&&e.sw.from===o)return false;var st=dzStretch(e.d,e.p);if(st&&st[e.skill]!=null){if(!st[e.skill])return false;e.casts=st[e.skill]}if(e.fb&&e.fb.n===e.fb.tot){e.owner=o;fbl.push(e);return false}return true}).map(function(e){e.owner=owner[e.skill];return e}).sort(function(a,b){return b.casts-a.casts});
+  var res0=ent.filter(function(e){var o=owner[e.skill];if(!o||e.cls===o)return false;if(e.sw&&e.sw.from===o)return false;var st=dzStretch(e.d,e.p);if(st&&st[e.skill]){var n=st[e.skill].filter(function(c){return c&&c!==o}).length;if(!n)return false;e.casts=n}if(e.fb&&e.fb.n===e.fb.tot){e.owner=o;fbl.push(e);return false}return true}).map(function(e){e.owner=owner[e.skill];return e}).sort(function(a,b){return b.casts-a.casts});
   res0.info={casts:ent.reduce(function(a,e){return a+e.casts},0),skills:Object.keys(tot).length,owned:Object.keys(owner).map(function(sk){var t=tot[sk];return {name:skName(sk),owner:owner[sk],total:t.all,share:t.all?(t.by[owner[sk]]||0)/t.all:1,byName:DZCL.some(function(c){return sk.replace(/^.*\./,'').indexOf(c)>=0})}}).sort(function(x,y){return y.total-x.total})};
   res0.fallback=fbl;
   return res0;
